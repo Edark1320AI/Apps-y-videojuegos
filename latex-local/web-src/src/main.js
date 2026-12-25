@@ -1,0 +1,2128 @@
+// LaTeX Local v0.3 — editor tipo VS Code/Overleaf, 20 temas + XML,
+// herramientas, celular y tablet, compilación 100% local.
+import { EditorView, basicSetup } from 'codemirror';
+import { EditorState, Compartment } from '@codemirror/state';
+import { keymap } from '@codemirror/view';
+import { indentWithTab, toggleComment, copyLineDown } from '@codemirror/commands';
+import { StreamLanguage, indentUnit, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
+import { tags as t } from '@lezer/highlight';
+import { stex } from '@codemirror/legacy-modes/mode/stex';
+import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import * as pdfjsLib from 'pdfjs-dist';
+import { unzipSync, zipSync, strToU8 } from 'fflate';
+import { BusyTexRunner, PdfLatex, XeLatex, LuaLatex } from '../../engine-test/node_modules/texlyre-busytex/dist/index.js';
+import { THEMES, COLOR_KEYS, resolveTheme, applyThemeToCss, themeToXml, themeFromXml, isHexColor } from './themes.js';
+import { TEMPLATES } from './templates.js';
+import { SYMBOL_GROUPS } from './symbols.js';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.mjs', location.href).href;
+
+const ASSET_BASE = location.pathname.includes('/assets/www/') ? '/assets' : '';
+const BUSYTEX = `${ASSET_BASE}/core/busytex`;
+const $ = id => document.getElementById(id);
+
+const TEMPLATE = String.raw`\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,xcolor,graphicx,hyperref}
+\usepackage{tikz}
+\usetikzlibrary{babel} % necesario: babel-español activa < > y rompe flechas TikZ
+\usepackage[most]{tcolorbox}
+
+\title{Mi documento en \LaTeX{} local}
+\author{Edark}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Introducción}
+Este documento se compiló \textbf{100\,\% en este dispositivo}, sin
+servidor y sin internet, con pdfLaTeX y los paquetes de TeX Live extra
+(TikZ, tcolorbox, booktabs, hyperref\ldots) y babel en español.
+Acentos y signos: á é í ó ú ñ ¡¿
+
+\begin{tcolorbox}[colback=blue!5,colframe=blue!60!black,title=Resultado]
+La integral $\int_0^1 x^2\,dx = \frac{1}{3}$ y la identidad
+$e^{i\pi}+1=0$.
+\end{tcolorbox}
+
+\begin{center}
+\begin{tikzpicture}[scale=1.1]
+  \draw[->] (-0.2,0) -- (3.4,0) node[right]{$x$};
+  \draw[->] (0,-0.2) -- (0,2.4) node[above]{$y$};
+  \draw[thick,blue,domain=0:3,samples=60] plot (\x,{0.25*\x*\x});
+  \node at (2.4,0.5) {$y=\frac{x^2}{4}$};
+\end{tikzpicture}
+\end{center}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lcr}
+\toprule
+Paquete & Uso & Estado\\
+\midrule
+TikZ & Gráficos & OK\\
+tcolorbox & Cajas & OK\\
+booktabs & Tablas & OK\\
+\bottomrule
+\end{tabular}
+\caption{Paquetes incluidos en la app}
+\end{table}
+
+Como se cita en \cite{knuth1984}.
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}
+`;
+
+const BIB_TEMPLATE = `@book{knuth1984,
+  author    = {Donald E. Knuth},
+  title     = {The TeXbook},
+  publisher = {Addison-Wesley},
+  year      = {1984}
+}
+`;
+
+// ---------- Estado del proyecto ----------
+// files: Map<path, {path, kind:'text'|'binary', text?, data?:Uint8Array, dirty}>
+const TEXT_EXT = new Set(['tex','bib','sty','cls','bst','txt','md','ltx','def','cfg','ldf','tikz','pgf','csv','json','xml','html','css','js']);
+const BIN_EXT = new Set(['png','jpg','jpeg','gif','pdf','eps','svg','ttf','otf','woff','woff2','bmp','webp']);
+const extOf = p => (p.split('.').pop() || '').toLowerCase();
+const baseOf = p => p.split('/').pop();
+const dirOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+
+const state = {
+  files: new Map(),
+  openTabs: [],
+  activePath: null,
+  mainPath: 'main.tex',
+  projectName: 'mi-documento',
+  engine: 'pdflatex',
+  fontSize: 14,
+  wordWrap: false,
+  tabSize: 2,
+  layout: 'split',
+  collapsed: new Set(),
+  themeId: 'dracula',
+  customThemes: [],
+  mobileView: 'editor',
+};
+const editorStates = new Map(); // path -> EditorState (conserva cursor/undo por archivo)
+
+// ---------- Persistencia ----------
+const LS_KEY = 'latexlocal.v2.project';
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  // Migración desde v0.1
+  try {
+    const main = localStorage.getItem('latexlocal.main');
+    const bib = localStorage.getItem('latexlocal.bib');
+    if (main !== null || bib !== null) {
+      return {
+        projectName: localStorage.getItem('latexlocal.project') || 'mi-documento',
+        engine: localStorage.getItem('latexlocal.engine') || 'pdflatex',
+        mainPath: 'main.tex',
+        textFiles: { 'main.tex': main ?? TEMPLATE, 'refs.bib': bib ?? BIB_TEMPLATE },
+        binaryPaths: [], openTabs: ['main.tex', 'refs.bib'], activePath: 'main.tex',
+      };
+    }
+  } catch {}
+  return null;
+}
+
+const idb = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('latexlocal', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('binaries');
+      req.onsuccess = () => { this.db = req.result; resolve(this.db); };
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async put(path, data) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('binaries', 'readwrite');
+      tx.objectStore('binaries').put(data, path);
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+  },
+  async get(path) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction('binaries').objectStore('binaries').get(path);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async del(path) {
+    const db = await this.open();
+    return new Promise(resolve => {
+      const tx = db.transaction('binaries', 'readwrite');
+      tx.objectStore('binaries').delete(path);
+      tx.oncomplete = resolve; tx.onerror = resolve;
+    });
+  },
+  async clear() {
+    const db = await this.open();
+    return new Promise(resolve => {
+      const tx = db.transaction('binaries', 'readwrite');
+      tx.objectStore('binaries').clear();
+      tx.oncomplete = resolve; tx.onerror = resolve;
+    });
+  },
+};
+
+let saveTimer = null;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveProject, 700);
+}
+async function saveProject() {
+  const textFiles = {}, binaryPaths = [];
+  for (const f of state.files.values()) {
+    if (f.kind === 'text') textFiles[f.path] = f.text;
+    else binaryPaths.push(f.path);
+  }
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify({
+      projectName: state.projectName, engine: state.engine, mainPath: state.mainPath,
+      fontSize: state.fontSize, wordWrap: state.wordWrap, tabSize: state.tabSize,
+      themeId: state.themeId, customThemes: state.customThemes,
+      textFiles, binaryPaths, openTabs: state.openTabs, activePath: state.activePath,
+    }));
+  } catch (e) {
+    toast('No se pudo autoguardar (almacenamiento lleno). Exporta el proyecto como .zip.', true);
+  }
+  for (const f of state.files.values()) {
+    if (f.kind === 'binary' && f.dirty) {
+      try { await idb.put(f.path, f.data); } catch {}
+    }
+    f.dirty = false;
+  }
+  renderTabs();
+}
+
+async function restoreProject() {
+  const saved = loadSettings();
+  if (!saved) {
+    state.files.set('main.tex', { path: 'main.tex', kind: 'text', text: TEMPLATE, dirty: false });
+    state.files.set('refs.bib', { path: 'refs.bib', kind: 'text', text: BIB_TEMPLATE, dirty: false });
+    state.openTabs = ['main.tex', 'refs.bib'];
+    state.activePath = 'main.tex';
+    return;
+  }
+  state.projectName = saved.projectName || state.projectName;
+  state.engine = saved.engine || state.engine;
+  state.mainPath = saved.mainPath || 'main.tex';
+  state.fontSize = saved.fontSize || 14;
+  state.wordWrap = !!saved.wordWrap;
+  state.tabSize = saved.tabSize || 2;
+  state.themeId = saved.themeId || 'dracula';
+  state.customThemes = Array.isArray(saved.customThemes) ? saved.customThemes : [];
+  for (const [path, text] of Object.entries(saved.textFiles || {})) {
+    state.files.set(path, { path, kind: 'text', text, dirty: false });
+  }
+  for (const path of saved.binaryPaths || []) {
+    try {
+      const data = await idb.get(path);
+      if (data) state.files.set(path, { path, kind: 'binary', data: new Uint8Array(data), dirty: false });
+    } catch {}
+  }
+  if (!state.files.size) {
+    state.files.set('main.tex', { path: 'main.tex', kind: 'text', text: TEMPLATE, dirty: false });
+  }
+  if (!state.files.has(state.mainPath)) {
+    state.mainPath = [...state.files.keys()].find(p => p.endsWith('.tex')) || [...state.files.keys()][0];
+  }
+  state.openTabs = (saved.openTabs || []).filter(p => state.files.has(p));
+  if (!state.openTabs.length) state.openTabs = [state.mainPath];
+  state.activePath = state.files.has(saved.activePath) ? saved.activePath : state.openTabs[0];
+}
+
+// ---------- Utilidades UI ----------
+let toastTimer = null;
+function toast(msg, isErr = false) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = isErr ? 'err' : '';
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4200);
+}
+function setCompileStatus(msg, cls = '') {
+  const el = $('statusCompile');
+  el.textContent = msg;
+  el.className = 'status-item ' + cls;
+}
+
+function modalPrompt({ title, text = '', value = '', okLabel = 'Aceptar', input = true }) {
+  return new Promise(resolve => {
+    $('modalTitle').textContent = title;
+    $('modalText').textContent = text;
+    $('modalText').style.display = text ? '' : 'none';
+    const inp = $('modalInput');
+    inp.style.display = input ? '' : 'none';
+    inp.value = value;
+    $('modalOk').textContent = okLabel;
+    $('modalBackdrop').hidden = false;
+    if (input) { inp.focus(); inp.select(); }
+    const done = v => {
+      $('modalBackdrop').hidden = true;
+      $('modalOk').onclick = $('modalCancel').onclick = inp.onkeydown = null;
+      resolve(v);
+    };
+    $('modalOk').onclick = () => done(input ? inp.value.trim() : true);
+    $('modalCancel').onclick = () => done(null);
+    inp.onkeydown = e => {
+      if (e.key === 'Enter') done(inp.value.trim());
+      if (e.key === 'Escape') done(null);
+    };
+  });
+}
+
+const FILE_ICONS = {
+  tex: ['#4ec9b0', 'T'], bib: ['#dcdcaa', 'B'], sty: ['#c586c0', 'S'], cls: ['#c586c0', 'C'],
+  png: ['#b5cea8', '▦'], jpg: ['#b5cea8', '▦'], jpeg: ['#b5cea8', '▦'], gif: ['#b5cea8', '▦'],
+  pdf: ['#f48771', 'P'], ttf: ['#9cdcfe', 'f'], otf: ['#9cdcfe', 'f'], zip: ['#e2c08d', 'Z'],
+};
+function fileIcon(path) {
+  const [color, glyph] = FILE_ICONS[extOf(path)] || ['#9d9d9d', '≡'];
+  return `<svg class="ficon" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z" stroke="${color}"/><path d="M14 3v5h5" stroke="${color}"/><text x="12" y="18" text-anchor="middle" font-size="8" fill="${color}" stroke="none" font-weight="700">${glyph}</text></svg>`;
+}
+const escapeHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const fmtSize = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+
+// ---------- Editor CodeMirror 6 ----------
+const themeCompartment = new Compartment();
+const fontCompartment = new Compartment();
+const wrapCompartment = new Compartment();
+const tabCompartment = new Compartment();
+
+const LATEX_COMMANDS = [
+  'documentclass','usepackage','begin','end','section','subsection','subsubsection','paragraph',
+  'textbf','textit','texttt','textsc','emph','underline','textcolor','colorbox','href','url',
+  'includegraphics','caption','label','ref','eqref','cite','bibliography','bibliographystyle',
+  'addbibresource','printbibliography','tableofcontents','listoffigures','listoftables',
+  'item','centering','vspace','hspace','newline','newpage','clearpage','footnote','marginpar',
+  'frac','dfrac','sqrt','sum','prod','int','lim','infty','partial','nabla','alpha','beta',
+  'gamma','delta','epsilon','theta','lambda','mu','pi','sigma','phi','omega','Gamma','Delta',
+  'Theta','Lambda','Sigma','Phi','Omega','times','cdot','leq','geq','neq','approx','equiv',
+  'rightarrow','leftarrow','Rightarrow','Leftarrow','leftrightarrow','forall','exists','in',
+  'subset','cup','cap','emptyset','mathbb','mathcal','mathbf','mathrm','operatorname',
+  'left','right','big','Big','bigg','Bigg','overline','hat','vec','dot','ddot','tilde','bar',
+  'title','author','date','maketitle','abstract','keywords','thanks','appendix',
+  'geometry','hypersetup','definecolor','newcommand','renewcommand','setlength','setcounter',
+  'input','include','includeonly','graphicspath','DeclareMathOperator','theoremstyle',
+  'toprule','midrule','bottomrule','cmidrule','multicolumn','multirow','rowcolor',
+  'si','num','qty','ang','SI','numlist','numrange','degree','celsius',
+  'draw','node','path','fill','coordinate','foreach','tikzset','usetikzlibrary',
+  'frametitle','framesubtitle','pause','only','onslide','uncover','alert','block','exampleblock',
+  'printglossaries','newglossaryentry','gls','acrshort','acrlong','acrfull',
+  'lstinputlisting','lstinline','mintinline','verb','today','LaTeX','TeX','ldots','dots',
+];
+const LATEX_ENVS = [
+  'document','abstract','itemize','enumerate','description','figure','table','tabular','array',
+  'equation','equation*','align','align*','gather','multline','split','cases','matrix','pmatrix',
+  'bmatrix','vmatrix','center','flushleft','flushright','quote','quotation','verse','verbatim',
+  'lstlisting','minted','tikzpicture','axis','tcolorbox','theorem','lemma','proof','definition',
+  'example','remark','corollary','proposition','frame','block','alertblock','exampleblock',
+  'columns','column','minipage','subfigure','wrapfigure','landscape','appendix','thebibliography',
+  'titlepage','spacing','small','footnotesize','scriptsize','large','Large','huge','tiny',
+];
+
+function latexCompletion(context) {
+  const before = context.matchBefore(/\\[a-zA-Z@]*$|\\(?:begin|end)\{[a-zA-Z*]*$|\\(?:ref|eqref|cite|label)\{[^}]*$/);
+  if (!before || (before.from === before.to && !context.explicit)) return null;
+  const text = before.text;
+  let options;
+  if (/\\(?:begin|end)\{/.test(text)) {
+    const frag = text.split('{')[1] || '';
+    options = LATEX_ENVS.filter(e => e.startsWith(frag))
+      .map(e => ({ label: e, type: 'class', apply: e + '}' }));
+    return { from: before.from + text.indexOf('{') + 1, options, validFor: /^[a-zA-Z*]*$/ };
+  }
+  if (/\\(?:ref|eqref|label)\{/.test(text)) {
+    const labels = new Set();
+    for (const f of state.files.values()) {
+      if (f.kind !== 'text') continue;
+      for (const m of f.text.matchAll(/\\label\{([^}]+)\}/g)) labels.add(m[1]);
+    }
+    const frag = text.split('{')[1] || '';
+    options = [...labels].filter(l => l.startsWith(frag)).map(l => ({ label: l, type: 'variable', apply: l + '}' }));
+    return { from: before.from + text.indexOf('{') + 1, options, validFor: /^[^}]*$/ };
+  }
+  if (/\\cite\{/.test(text)) {
+    const keys = new Set();
+    for (const f of state.files.values()) {
+      if (f.kind !== 'text' || !f.path.endsWith('.bib')) continue;
+      for (const m of f.text.matchAll(/@\w+\s*\{\s*([^,\s]+)/g)) keys.add(m[1]);
+    }
+    const frag = text.split('{')[1] || '';
+    options = [...keys].filter(k => k.startsWith(frag)).map(k => ({ label: k, type: 'variable', apply: k + '}' }));
+    return { from: before.from + text.indexOf('{') + 1, options, validFor: /^[^}]*$/ };
+  }
+  const frag = text.slice(1);
+  options = LATEX_COMMANDS.filter(c => c.startsWith(frag))
+    .map(c => ({ label: '\\' + c, type: 'keyword', apply: '\\' + c }));
+  // Archivos del proyecto para \input / \includegraphics se sugieren como texto
+  return { from: before.from, options, validFor: /^\\[a-zA-Z@]*$/ };
+}
+
+let editorView = null;
+let currentTheme = THEMES[0];
+
+function allThemes() { return [...THEMES, ...state.customThemes]; }
+function findTheme(id) { return allThemes().find(th => th.id === id) || THEMES[0]; }
+
+// Tema de CodeMirror generado desde la paleta: cromo + sintaxis LaTeX.
+function cmThemeExtension(theme) {
+  const v = resolveTheme(theme);
+  const dark = theme.type === 'oscuro';
+  const viewTheme = EditorView.theme({
+    '&': { backgroundColor: v.editorBg, color: v.editorText },
+    '.cm-content': { caretColor: v.cursor },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: v.cursor },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
+      { backgroundColor: v.selection },
+    '.cm-activeLine': { backgroundColor: v.activeLine },
+    '.cm-gutters': { backgroundColor: v.gutterBg, color: v.gutterText, borderRight: `1px solid ${v.border}` },
+    '.cm-activeLineGutter': { backgroundColor: v.gutterActive, color: v.bright },
+    '.cm-foldPlaceholder': { backgroundColor: v.panel, color: v.muted, border: `1px solid ${v.border}` },
+    '.cm-tooltip': { backgroundColor: v.panel, color: v.text, border: `1px solid ${v.border}`,
+      borderRadius: '10px', boxShadow: `0 12px 34px ${v.shadow}` },
+    '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: v.selection, color: v.bright },
+    '.cm-panels': { backgroundColor: v.panel, color: v.text },
+    '.cm-panels input, .cm-panels button': { backgroundColor: v.bg, color: v.text, border: `1px solid ${v.border}` },
+    '.cm-searchMatch': { backgroundColor: v.warn, color: '#111' },
+    '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: v.orange, color: '#111' },
+    '.cm-matchingBracket': { backgroundColor: v.selection, outline: `1px solid ${v.accent}` },
+  }, { dark });
+  const highlight = HighlightStyle.define([
+    { tag: t.tagName, color: v.cmd, fontWeight: '600' },
+    { tag: t.keyword, color: v.cmd },
+    { tag: t.atom, color: v.arg },
+    { tag: t.string, color: v.string },
+    { tag: t.number, color: v.number },
+    { tag: t.comment, color: v.comment, fontStyle: 'italic' },
+    { tag: t.bracket, color: v.bracket },
+    { tag: t.operator, color: v.math },
+    { tag: t.variableName, color: v.editorText },
+    { tag: t.special(t.variableName), color: v.math },
+    { tag: t.macroName, color: v.math },
+    { tag: t.typeName, color: v.cyan },
+    { tag: t.invalid, color: v.error, textDecoration: 'underline wavy' },
+    { tag: t.meta, color: v.muted },
+    { tag: t.heading, color: v.bright, fontWeight: '700' },
+    { tag: t.emphasis, fontStyle: 'italic' },
+    { tag: t.strong, fontWeight: '700' },
+    { tag: t.link, color: v.accent, textDecoration: 'underline' },
+  ]);
+  return [viewTheme, syntaxHighlighting(highlight)];
+}
+
+function applyTheme(theme, { persist = true } = {}) {
+  currentTheme = theme;
+  state.themeId = theme.id;
+  applyThemeToCss(theme);
+  if (editorView) {
+    editorView.dispatch({ effects: themeCompartment.reconfigure(cmThemeExtension(theme)) });
+  }
+  // Estados guardados de otros archivos: se regeneran con el tema nuevo
+  for (const path of [...editorStates.keys()]) {
+    if (path !== state.activePath) editorStates.delete(path);
+  }
+  renderThemeList();
+  syncThemeSelect();
+  if (persist) scheduleSave();
+  return theme;
+}
+function setThemeById(id) { return applyTheme(findTheme(id)); }
+
+function editorExtensions() {
+  return [
+    basicSetup,
+    StreamLanguage.define(stex),
+    themeCompartment.of(cmThemeExtension(currentTheme)),
+    closeBrackets(),
+    autocompletion({ override: [latexCompletion], activateOnTyping: true, maxRenderedOptions: 40 }),
+    keymap.of([
+      ...closeBracketsKeymap,
+      indentWithTab,
+      { key: 'Mod-Enter', run: () => { compile(); return true; } },
+      { key: 'Mod-s', run: () => { saveProject(); toast('Proyecto guardado en el dispositivo'); return true; } },
+      { key: 'Mod-/', run: toggleComment },
+      { key: 'Alt-Shift-ArrowDown', run: copyLineDown },
+      { key: 'Mod-k', run: () => { openPalette(); return true; } },
+    ]),
+    fontCompartment.of(EditorView.theme({
+      '&': { fontSize: state.fontSize + 'px' },
+      '.cm-content': { fontFamily: 'var(--font-mono)', caretColor: 'var(--cursor)' },
+    })),
+    wrapCompartment.of(state.wordWrap ? EditorView.lineWrapping : []),
+    tabCompartment.of([EditorState.tabSize.of(state.tabSize), indentUnit.of(' '.repeat(state.tabSize))]),
+    EditorView.updateListener.of(update => {
+      if (update.docChanged && state.activePath) {
+        const f = state.files.get(state.activePath);
+        if (f && f.kind === 'text') {
+          f.text = update.state.doc.toString();
+          if (!f.dirty) { f.dirty = true; renderTabs(); }
+          scheduleSave();
+          scheduleStats();
+        }
+      }
+      if (update.selectionSet || update.docChanged) updateCursorStatus(update.state);
+    }),
+  ];
+}
+function updateCursorStatus(edState) {
+  const pos = edState.selection.main.head;
+  const line = edState.doc.lineAt(pos);
+  $('statusCursor').textContent = `Ln ${line.number}, Col ${pos - line.from + 1}`;
+}
+function getEditorState(path) {
+  if (!editorStates.has(path)) {
+    const f = state.files.get(path);
+    editorStates.set(path, EditorState.create({ doc: f.text, extensions: editorExtensions() }));
+  }
+  return editorStates.get(path);
+}
+function showInEditor(path) {
+  const f = state.files.get(path);
+  if (!f) return;
+  // Guardar estado del archivo saliente
+  if (editorView && state.activePath && state.files.get(state.activePath)?.kind === 'text') {
+    editorStates.set(state.activePath, editorView.state);
+  }
+  state.activePath = path;
+  if (!state.openTabs.includes(path)) state.openTabs.push(path);
+  const host = $('editorHost'), preview = $('binaryPreview');
+  if (f.kind === 'text') {
+    preview.hidden = true;
+    host.style.display = '';
+    if (!editorView) {
+      editorView = new EditorView({ state: getEditorState(path), parent: host });
+    } else {
+      editorView.setState(getEditorState(path));
+    }
+    updateCursorStatus(editorView.state);
+    $('statusLang').textContent = path.endsWith('.bib') ? 'BibTeX' : 'LaTeX';
+  } else {
+    host.style.display = 'none';
+    preview.hidden = false;
+    const ext = extOf(path);
+    let inner = `<div class="bin-name">${escapeHtml(path)}</div><div>${fmtSize(f.data.length)} · archivo binario del proyecto</div>`;
+    if (['png','jpg','jpeg','gif','webp','bmp','svg'].includes(ext)) {
+      const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+      const url = URL.createObjectURL(new Blob([f.data], { type: mime }));
+      inner = `<img src="${url}" alt="${escapeHtml(baseOf(path))}">` + inner;
+    }
+    inner += `<div>Se incluye al compilar; úsalo con <code>\\includegraphics{${escapeHtml(path.replace(/\.[^.]+$/, ''))}}</code></div>`;
+    preview.innerHTML = inner;
+    $('statusLang').textContent = ext.toUpperCase();
+  }
+  renderTabs();
+  renderTree();
+  renderBreadcrumb();
+  scheduleSave();
+  scheduleStats();
+}
+function renderBreadcrumb() {
+  const p = state.activePath || '';
+  const parts = p.split('/');
+  $('breadcrumb').innerHTML = parts.map((part, i) =>
+    i === parts.length - 1 ? `<b>${escapeHtml(part)}</b>` : escapeHtml(part)).join(' &nbsp;›&nbsp; ')
+    + (p === state.mainPath ? ' &nbsp;·&nbsp; <span style="color:var(--ok)">archivo principal</span>' : '');
+  $('mainFileBadge').textContent = state.mainPath;
+}
+
+// ---------- Pestañas y árbol ----------
+function renderTabs() {
+  const bar = $('tabbar');
+  bar.innerHTML = '';
+  for (const path of state.openTabs) {
+    const f = state.files.get(path);
+    if (!f) continue;
+    const tab = document.createElement('div');
+    tab.className = 'tab' + (path === state.activePath ? ' active' : '') + (f.dirty ? ' dirty' : '');
+    tab.title = path;
+    tab.innerHTML = `${fileIcon(path)}<span>${escapeHtml(baseOf(path))}</span><span class="dirty-dot"></span><button class="tab-close" title="Cerrar">✕</button>`;
+    tab.addEventListener('click', e => {
+      if (e.target.closest('.tab-close')) { closeTab(path); return; }
+      showInEditor(path);
+    });
+    tab.addEventListener('mousedown', e => { if (e.button === 1) { e.preventDefault(); closeTab(path); } });
+    bar.appendChild(tab);
+  }
+}
+function closeTab(path) {
+  const i = state.openTabs.indexOf(path);
+  if (i < 0) return;
+  state.openTabs.splice(i, 1);
+  if (state.activePath === path) {
+    const next = state.openTabs[Math.min(i, state.openTabs.length - 1)] || state.mainPath;
+    if (next && state.files.has(next)) showInEditor(next);
+  }
+  renderTabs();
+  scheduleSave();
+}
+
+function buildTree() {
+  const root = { dirs: new Map(), files: [] };
+  for (const path of [...state.files.keys()].sort()) {
+    const parts = path.split('/');
+    let node = root;
+    for (const dir of parts.slice(0, -1)) {
+      if (!node.dirs.has(dir)) node.dirs.set(dir, { dirs: new Map(), files: [] });
+      node = node.dirs.get(dir);
+    }
+    node.files.push(path);
+  }
+  return root;
+}
+function renderTree() {
+  $('projectTreeName').textContent = state.projectName;
+  $('statusProject').textContent = '⎇ ' + state.projectName;
+  const host = $('fileTree');
+  host.innerHTML = '';
+  const renderNode = (node, prefix) => {
+    for (const [dir, child] of [...node.dirs.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const dirPath = prefix ? `${prefix}/${dir}` : dir;
+      const collapsed = state.collapsed.has(dirPath);
+      const el = document.createElement('div');
+      el.className = 'tree-item';
+      el.innerHTML = `<span class="chev">${collapsed ? '▶' : '▼'}</span><svg class="ficon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke="#dcb67a"/></svg><span class="fname">${escapeHtml(dir)}</span><button class="item-menu" title="Opciones">⋯</button>`;
+      el.addEventListener('click', e => {
+        if (e.target.closest('.item-menu')) { folderMenu(e, dirPath); return; }
+        if (collapsed) state.collapsed.delete(dirPath); else state.collapsed.add(dirPath);
+        renderTree();
+      });
+      host.appendChild(el);
+      if (!collapsed) {
+        const wrap = document.createElement('div');
+        wrap.className = 'tree-children';
+        const prev = host;
+        // Render recursivo dentro del contenedor
+        const frag = document.createElement('div');
+        const oldAppend = host.appendChild.bind(host);
+        host.appendChild = n => frag.appendChild(n);
+        renderNode(child, dirPath);
+        host.appendChild = oldAppend;
+        wrap.appendChild(frag);
+        prev.appendChild(wrap);
+      }
+    }
+    for (const path of node.files) {
+      const el = document.createElement('div');
+      el.className = 'tree-item' + (path === state.activePath ? ' selected' : '');
+      el.title = path;
+      el.innerHTML = `<span class="chev"></span>${fileIcon(path)}<span class="fname">${escapeHtml(baseOf(path))}</span>${path === state.mainPath ? '<span class="main-dot" title="Archivo principal">● principal</span>' : ''}<button class="item-menu" title="Opciones">⋯</button>`;
+      el.addEventListener('click', e => {
+        if (e.target.closest('.item-menu')) { fileMenu(e, path); return; }
+        showInEditor(path);
+      });
+      el.addEventListener('contextmenu', e => { e.preventDefault(); fileMenu(e, path); });
+      host.appendChild(el);
+    }
+  };
+  renderNode(buildTree(), '');
+}
+
+function contextMenu(event, items) {
+  document.querySelectorAll('.ctx-menu').forEach(m => m.remove());
+  const menu = document.createElement('div');
+  menu.className = 'ctx-menu';
+  for (const item of items) {
+    if (item === '-') { menu.appendChild(document.createElement('hr')); continue; }
+    const btn = document.createElement('button');
+    btn.textContent = item.label;
+    if (item.danger) btn.className = 'danger';
+    btn.addEventListener('click', () => { menu.remove(); item.action(); });
+    menu.appendChild(btn);
+  }
+  document.body.appendChild(menu);
+  const x = Math.min(event.clientX, innerWidth - 230);
+  const y = Math.min(event.clientY, innerHeight - menu.offsetHeight - 10);
+  menu.style.left = x + 'px';
+  menu.style.top = Math.max(4, y) + 'px';
+  setTimeout(() => document.addEventListener('click', () => menu.remove(), { once: true }), 0);
+}
+function fileMenu(event, path) {
+  const items = [
+    { label: 'Abrir', action: () => showInEditor(path) },
+  ];
+  if (path.endsWith('.tex')) {
+    items.push({ label: 'Marcar como archivo principal', action: () => {
+      state.mainPath = path; renderTree(); renderBreadcrumb(); scheduleSave();
+      toast(`Archivo principal: ${path}`);
+    }});
+  }
+  items.push(
+    { label: 'Renombrar…', action: () => renameFile(path) },
+    { label: 'Guardar copia en Descargas', action: () => saveFileCopy(path) },
+    '-',
+    { label: 'Eliminar', danger: true, action: () => deleteFile(path) },
+  );
+  contextMenu(event, items);
+}
+function folderMenu(event, dirPath) {
+  contextMenu(event, [
+    { label: 'Nuevo archivo aquí…', action: () => newFile(dirPath) },
+    { label: 'Eliminar carpeta', danger: true, action: () => deleteFolder(dirPath) },
+  ]);
+}
+
+// ---------- Operaciones de archivos ----------
+function uniquePath(path) {
+  if (!state.files.has(path)) return path;
+  const dot = path.lastIndexOf('.');
+  const stem = dot > 0 ? path.slice(0, dot) : path;
+  const ext = dot > 0 ? path.slice(dot) : '';
+  let i = 1;
+  while (state.files.has(`${stem} (${i})${ext}`)) i++;
+  return `${stem} (${i})${ext}`;
+}
+function addTextFile(path, text, { open = true } = {}) {
+  path = uniquePath(path.replace(/^\/+/, ''));
+  state.files.set(path, { path, kind: 'text', text, dirty: true });
+  renderTree(); scheduleSave();
+  if (open) showInEditor(path);
+  return path;
+}
+function addBinaryFile(path, data, { open = false } = {}) {
+  path = uniquePath(path.replace(/^\/+/, ''));
+  state.files.set(path, { path, kind: 'binary', data, dirty: true });
+  renderTree(); scheduleSave();
+  if (open) showInEditor(path);
+  return path;
+}
+async function newFile(dir = '') {
+  const name = await modalPrompt({
+    title: 'Nuevo archivo',
+    text: 'Nombre con extensión (.tex, .bib, .sty…). Puedes incluir carpetas, p. ej. capitulos/intro.tex',
+    value: dir ? `${dir}/nuevo.tex` : 'nuevo.tex', okLabel: 'Crear',
+  });
+  if (!name) return;
+  if (state.files.has(name)) { toast('Ya existe un archivo con ese nombre', true); return; }
+  const isBib = name.endsWith('.bib');
+  addTextFile(name, isBib ? '' : '% ' + baseOf(name) + '\n');
+}
+async function newFolder() {
+  const name = await modalPrompt({
+    title: 'Nueva carpeta', text: 'Se creará con un archivo .gitkeep dentro para que exista en el proyecto.',
+    value: 'imagenes', okLabel: 'Crear',
+  });
+  if (!name) return;
+  addTextFile(`${name.replace(/\/+$/, '')}/.gitkeep`, '', { open: false });
+  toast(`Carpeta ${name} creada`);
+}
+async function renameFile(path) {
+  const name = await modalPrompt({ title: 'Renombrar archivo', value: path, okLabel: 'Renombrar' });
+  if (!name || name === path) return;
+  if (state.files.has(name)) { toast('Ya existe un archivo con ese nombre', true); return; }
+  const f = state.files.get(path);
+  state.files.delete(path);
+  f.path = name; f.dirty = true;
+  state.files.set(name, f);
+  if (f.kind === 'binary') { await idb.del(path); await idb.put(name, f.data); }
+  if (editorStates.has(path)) { editorStates.set(name, editorStates.get(path)); editorStates.delete(path); }
+  state.openTabs = state.openTabs.map(p => p === path ? name : p);
+  if (state.mainPath === path) state.mainPath = name;
+  if (state.activePath === path) state.activePath = null;
+  showInEditor(name);
+  scheduleSave();
+}
+async function deleteFile(path) {
+  const ok = await modalPrompt({
+    title: 'Eliminar archivo', text: `¿Eliminar ${path} del proyecto? No se puede deshacer.`,
+    okLabel: 'Eliminar', input: false,
+  });
+  if (!ok) return;
+  const f = state.files.get(path);
+  state.files.delete(path);
+  editorStates.delete(path);
+  if (f?.kind === 'binary') await idb.del(path);
+  state.openTabs = state.openTabs.filter(p => p !== path);
+  if (state.mainPath === path) {
+    state.mainPath = [...state.files.keys()].find(p => p.endsWith('.tex')) || [...state.files.keys()][0] || 'main.tex';
+  }
+  if (state.activePath === path) {
+    state.activePath = null;
+    const next = state.openTabs[0] || state.mainPath;
+    if (next && state.files.has(next)) showInEditor(next);
+  }
+  renderTree(); renderTabs(); renderBreadcrumb(); scheduleSave();
+}
+async function deleteFolder(dirPath) {
+  const inside = [...state.files.keys()].filter(p => p.startsWith(dirPath + '/'));
+  const ok = await modalPrompt({
+    title: 'Eliminar carpeta',
+    text: `¿Eliminar ${dirPath}/ y sus ${inside.length} archivo(s)? No se puede deshacer.`,
+    okLabel: 'Eliminar', input: false,
+  });
+  if (!ok) return;
+  for (const p of inside) {
+    const f = state.files.get(p);
+    if (f?.kind === 'binary') await idb.del(p);
+    state.files.delete(p);
+    editorStates.delete(p);
+  }
+  state.openTabs = state.openTabs.filter(p => state.files.has(p));
+  if (!state.files.has(state.mainPath)) {
+    state.mainPath = [...state.files.keys()].find(p => p.endsWith('.tex')) || [...state.files.keys()][0];
+  }
+  if (!state.files.has(state.activePath)) {
+    state.activePath = null;
+    if (state.mainPath) showInEditor(state.mainPath);
+  }
+  renderTree(); renderTabs(); scheduleSave();
+}
+
+// ---------- Importar / exportar ----------
+function classifyAndAdd(name, data) {
+  // data: Uint8Array. Devuelve la ruta añadida o null.
+  const ext = extOf(name);
+  if (ext === 'zip') return importZip(name, data);
+  if (BIN_EXT.has(ext)) return addBinaryFile(name, data);
+  if (TEXT_EXT.has(ext) || data.length < 2_000_000) {
+    try {
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(data);
+      if (!text.includes('\u0000')) return addTextFile(name, text, { open: false });
+    } catch {}
+  }
+  return addBinaryFile(name, data);
+}
+function importZip(zipName, data) {
+  let entries;
+  try { entries = unzipSync(data); }
+  catch (e) { toast(`No se pudo leer ${zipName}: ${e.message}`, true); return null; }
+  const names = Object.keys(entries).filter(n =>
+    !n.endsWith('/') && !n.startsWith('__MACOSX/') && !baseOf(n).startsWith('._'));
+  if (!names.length) { toast(`${zipName} está vacío`, true); return null; }
+  // Si todo cuelga de una sola carpeta raíz, se quita ese prefijo.
+  const roots = new Set(names.map(n => n.split('/')[0]));
+  const strip = roots.size === 1 && names.every(n => n.includes('/')) ? [...roots][0] + '/' : '';
+  const added = [];
+  for (const n of names) {
+    const rel = strip ? n.slice(strip.length) : n;
+    if (!rel) continue;
+    const p = classifyAndAdd(rel, entries[n]);
+    if (p) added.push(p);
+  }
+  // Archivo principal: el .tex con \documentclass, o main.tex
+  const mainCandidate = added.find(p => baseOf(p) === 'main.tex')
+    || added.find(p => p.endsWith('.tex') && state.files.get(p)?.text?.includes('\\documentclass'));
+  if (mainCandidate) state.mainPath = mainCandidate;
+  if (mainCandidate) showInEditor(mainCandidate);
+  toast(`Proyecto importado: ${added.length} archivo(s) desde ${zipName}`);
+  return added[0] || null;
+}
+// Ruta única de importación: la usan el puente nativo (SAF), el input file,
+// arrastrar-y-soltar y la prueba headless.
+async function importFiles(list) {
+  // list: [{name, data:Uint8Array}]
+  const added = [];
+  for (const { name, data } of list) {
+    const clean = name.replace(/\\/g, '/').replace(/^\/+/, '');
+    const p = classifyAndAdd(clean, data instanceof Uint8Array ? data : new Uint8Array(data));
+    if (p) added.push(p);
+  }
+  if (added.length) {
+    const firstTex = added.find(p => p.endsWith('.tex'));
+    showInEditor(firstTex || added[0]);
+    if (list.length > 1 || !added[0].endsWith('.zip')) {
+      toast(`Importado(s): ${added.join(', ')}`);
+    }
+  }
+  renderTree(); scheduleSave();
+  return added;
+}
+// Callback del puente nativo Android (SAF): metadatos + URL servida desde caché.
+window.__onNativeFiles = async metas => {
+  try {
+    const list = [];
+    for (const m of metas) {
+      const r = await fetch(m.url);
+      if (!r.ok) throw new Error(`No se pudo leer ${m.name}`);
+      list.push({ name: m.name, data: new Uint8Array(await r.arrayBuffer()) });
+    }
+    await importFiles(list);
+  } catch (e) {
+    toast('Error al importar: ' + e.message, true);
+  }
+};
+window.__onNativeError = msg => toast(msg, true);
+
+function pickFiles() {
+  if (window.AndroidBridge && AndroidBridge.pickFiles) {
+    AndroidBridge.pickFiles();
+  } else {
+    $('fileInput').click();
+  }
+}
+$('fileInput').addEventListener('change', async e => {
+  const list = [];
+  for (const file of e.target.files) {
+    list.push({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
+  }
+  e.target.value = '';
+  if (list.length) await importFiles(list);
+});
+// Arrastrar y soltar
+let dragDepth = 0;
+addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; $('dropOverlay').hidden = false; });
+addEventListener('dragleave', e => { if (--dragDepth <= 0) { dragDepth = 0; $('dropOverlay').hidden = true; } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => {
+  e.preventDefault(); dragDepth = 0; $('dropOverlay').hidden = true;
+  const list = [];
+  for (const file of e.dataTransfer.files) {
+    list.push({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) });
+  }
+  if (list.length) await importFiles(list);
+});
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function saveBytes(name, mime, bytes) {
+  if (window.AndroidBridge && AndroidBridge.saveFile) {
+    const where = AndroidBridge.saveFile(name, mime, bytesToBase64(bytes));
+    if (String(where).startsWith('ERROR')) toast(where, true);
+    else toast('Guardado en ' + where);
+    return where;
+  }
+  downloadBlob(new Blob([bytes], { type: mime }), name);
+  return name;
+}
+function saveFileCopy(path) {
+  const f = state.files.get(path);
+  if (!f) return;
+  const bytes = f.kind === 'text' ? strToU8(f.text) : f.data;
+  saveBytes(baseOf(path), 'application/octet-stream', bytes);
+}
+function exportZip() {
+  const entries = {};
+  for (const f of state.files.values()) {
+    if (baseOf(f.path) === '.gitkeep') continue;
+    entries[f.path] = f.kind === 'text' ? strToU8(f.text) : f.data;
+  }
+  const zipped = zipSync(entries, { level: 6 });
+  saveBytes(`${state.projectName || 'proyecto'}.zip`, 'application/zip', zipped);
+}
+
+// ---------- Buscar en el proyecto ----------
+function runSearch() {
+  const q = $('searchInput').value.trim();
+  const host = $('searchResults');
+  host.innerHTML = '';
+  if (!q) { $('searchMeta').textContent = ''; return; }
+  const lower = q.toLowerCase();
+  let total = 0;
+  for (const f of state.files.values()) {
+    if (f.kind !== 'text') continue;
+    const lines = f.text.split('\n');
+    const hits = [];
+    lines.forEach((line, i) => {
+      if (line.toLowerCase().includes(lower)) hits.push([i + 1, line.trim()]);
+    });
+    if (!hits.length) continue;
+    total += hits.length;
+    const head = document.createElement('div');
+    head.className = 'search-file';
+    head.textContent = `${f.path} · ${hits.length}`;
+    host.appendChild(head);
+    for (const [lineNo, text] of hits.slice(0, 60)) {
+      const el = document.createElement('div');
+      el.className = 'search-hit';
+      el.innerHTML = `${lineNo}: ${escapeHtml(text).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), m => `<b>${m}</b>`)}`;
+      el.addEventListener('click', () => { showInEditor(f.path); gotoLine(lineNo); });
+      host.appendChild(el);
+    }
+  }
+  $('searchMeta').textContent = total ? `${total} resultado(s)` : 'Sin resultados';
+}
+function gotoLine(lineNo) {
+  if (!editorView) return;
+  const doc = editorView.state.doc;
+  const line = doc.line(Math.max(1, Math.min(lineNo, doc.lines)));
+  editorView.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
+  editorView.focus();
+}
+
+// ---------- Visor PDF (PDF.js en canvas) ----------
+const pdfViewer = {
+  doc: null, scale: 1, fitWidth: true, rendering: false, pageCount: 0,
+  async load(bytes) {
+    if (this.doc) { try { await this.doc.destroy(); } catch {} }
+    const data = bytes.slice(); // pdf.js se queda con el buffer
+    this.doc = await pdfjsLib.getDocument({
+      data,
+      cMapUrl: new URL('vendor/cmaps/', location.href).href,
+      cMapPacked: true,
+      standardFontDataUrl: new URL('vendor/standard_fonts/', location.href).href,
+      wasmUrl: new URL('vendor/wasm/', location.href).href,
+    }).promise;
+    this.pageCount = this.doc.numPages;
+    $('pdfEmpty').style.display = 'none';
+    await this.render();
+  },
+  async render() {
+    if (!this.doc || this.rendering) return;
+    this.rendering = true;
+    try {
+      const host = $('pdfPages');
+      const scroll = $('pdfScroll');
+      const availWidth = Math.max(280, scroll.clientWidth - 28);
+      const first = await this.doc.getPage(1);
+      const baseViewport = first.getViewport({ scale: 1 });
+      if (this.fitWidth) this.scale = availWidth / baseViewport.width;
+      $('zoomLabel').textContent = Math.round(this.scale * 100) + ' %';
+      host.innerHTML = '';
+      const dpr = Math.min(devicePixelRatio || 1, 2);
+      for (let i = 1; i <= this.pageCount; i++) {
+        const page = await this.doc.getPage(i);
+        const viewport = page.getViewport({ scale: this.scale });
+        const wrap = document.createElement('div');
+        wrap.className = 'pdf-page';
+        wrap.dataset.page = i;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = Math.floor(viewport.width) + 'px';
+        canvas.style.height = Math.floor(viewport.height) + 'px';
+        wrap.appendChild(canvas);
+        host.appendChild(wrap);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+      }
+      this.updatePageInfo();
+    } finally {
+      this.rendering = false;
+    }
+  },
+  updatePageInfo() {
+    if (!this.doc) { $('pdfPageInfo').textContent = 'Sin PDF'; return; }
+    const scroll = $('pdfScroll');
+    const mid = scroll.scrollTop + scroll.clientHeight / 3;
+    let current = 1;
+    for (const el of $('pdfPages').children) {
+      if (el.offsetTop <= mid) current = Number(el.dataset.page);
+    }
+    $('pdfPageInfo').textContent = `Página ${current} de ${this.pageCount}`;
+  },
+  async zoom(factor) {
+    this.fitWidth = false;
+    this.scale = Math.min(4, Math.max(0.25, this.scale * factor));
+    await this.render();
+  },
+  async fit() { this.fitWidth = true; await this.render(); },
+};
+$('pdfScroll').addEventListener('scroll', () => pdfViewer.updatePageInfo());
+$('zoomIn').addEventListener('click', () => pdfViewer.zoom(1.25));
+$('zoomOut').addEventListener('click', () => pdfViewer.zoom(0.8));
+$('zoomFit').addEventListener('click', () => pdfViewer.fit());
+let resizeTimer = null;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (pdfViewer.doc && pdfViewer.fitWidth) pdfViewer.render(); }, 250);
+});
+
+// ---------- Compilación ----------
+let runner = null, runnerInit = null, spanishFiles = null, lastPdf = null;
+
+async function loadSpanish() {
+  if (spanishFiles) return spanishFiles;
+  const out = [];
+  for (const name of ['spanish.ldf', 'romanidx.sty']) {
+    if (state.files.has(name)) continue;
+    const r = await fetch(`${ASSET_BASE}/texmf-local/${name}`);
+    if (!r.ok) throw new Error(`No se pudo cargar ${name} (${r.status})`);
+    out.push({ path: name, content: await r.text() });
+  }
+  spanishFiles = out;
+  return out;
+}
+async function ensureRunner() {
+  if (runnerInit) return runnerInit;
+  runnerInit = (async () => {
+    const t0 = performance.now();
+    setCompileStatus('Cargando motor TeX Live extra…');
+    runner = new BusyTexRunner({
+      busytexBasePath: BUSYTEX,
+      preloadDataPackages: [`${BUSYTEX}/texlive-extra.js`],
+      verbose: false,
+      onDownloadProgress: p => {
+        if (p && p.percent != null) setCompileStatus(`Cargando paquetes TeX… ${Math.round(p.percent)} %`);
+      },
+    });
+    await runner.initialize(true);
+    appendLog(`[motor listo en ${((performance.now() - t0) / 1000).toFixed(1)} s]`);
+    return runner;
+  })();
+  try { return await runnerInit; }
+  catch (e) { runnerInit = null; runner = null; throw e; }
+}
+function appendLog(t) {
+  const logEl = $('log');
+  logEl.textContent += t + '\n';
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function showLog(show = true) { $('logPanel').hidden = !show; }
+function parseErrors(log) {
+  const errors = [];
+  const lines = (log || '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^! /.test(line) || /LaTeX Error:|Emergency stop|Fatal error/.test(line)) {
+      let lineNo = null;
+      for (let j = i; j < Math.min(i + 6, lines.length); j++) {
+        const m = lines[j].match(/^l\.(\d+)/);
+        if (m) { lineNo = Number(m[1]); break; }
+      }
+      errors.push({ msg: line.replace(/^! /, '').trim(), lineNo, warn: false });
+    } else if (/LaTeX Warning:|Package \S+ Warning:/.test(line) && errors.length < 30) {
+      errors.push({ msg: line.trim(), lineNo: null, warn: true });
+    }
+  }
+  return errors.slice(0, 40);
+}
+function renderErrors(errors) {
+  const host = $('errorList');
+  host.innerHTML = '';
+  const real = errors.filter(e => !e.warn).length;
+  $('logMeta').textContent = real ? `${real} error(es)` : errors.length ? `${errors.length} aviso(s)` : '';
+  for (const e of errors) {
+    const el = document.createElement('div');
+    el.className = 'error-item' + (e.warn ? ' warn' : '');
+    el.textContent = `${e.warn ? '⚠' : '✕'} ${e.msg}${e.lineNo ? ` (línea ${e.lineNo} de ${state.mainPath})` : ''}`;
+    if (e.lineNo) el.addEventListener('click', () => { showInEditor(state.mainPath); gotoLine(e.lineNo); });
+    host.appendChild(el);
+  }
+}
+
+async function compile() {
+  // Sincronizar editor activo
+  if (editorView && state.activePath && state.files.get(state.activePath)?.kind === 'text') {
+    state.files.get(state.activePath).text = editorView.state.doc.toString();
+  }
+  const main = state.files.get(state.mainPath);
+  if (!main || main.kind !== 'text') {
+    toast('El archivo principal no es un .tex válido', true);
+    return { success: false, error: 'main no válido' };
+  }
+  const btn = $('compileBtn');
+  btn.disabled = true;
+  btn.classList.add('compiling');
+  $('compileProgress').hidden = false;
+  $('log').textContent = '';
+  renderErrors([]);
+  const engineName = state.engine;
+  try {
+    await ensureRunner();
+    let tex = main.text;
+    if (engineName !== 'pdflatex') {
+      tex = tex.replace(/\\usepackage(\[[^\]]*\])?\{(inputenc|fontenc)\}\n?/g, '');
+    }
+    const allText = [...state.files.values()].filter(f => f.kind === 'text').map(f => f.text).join('\n');
+    const useBiber = /\\usepackage(\[[^\]]*\])?\{biblatex\}|\\addbibresource/.test(allText);
+    const useBibtex = !useBiber && /\\bibliography\{/.test(allText);
+    const additionalFiles = [...await loadSpanish()];
+    for (const f of state.files.values()) {
+      if (f.path === state.mainPath || baseOf(f.path) === '.gitkeep') continue;
+      additionalFiles.push({ path: f.path, content: f.kind === 'text' ? f.text : f.data });
+    }
+    setCompileStatus(`Compilando con ${engineName}…`);
+    const t0 = performance.now();
+    const Tool = { pdflatex: PdfLatex, xelatex: XeLatex, lualatex: LuaLatex }[engineName];
+    const result = await new Tool(runner).compile({
+      input: tex,
+      mainTexPath: state.mainPath,
+      additionalFiles,
+      bibtex: useBibtex,
+      biber: useBiber,
+      rerun: true,
+      verbose: 'info',
+    });
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    appendLog(result.log || '(sin log)');
+    const errors = parseErrors(result.log);
+    renderErrors(errors);
+    if (result.success && result.pdf && result.pdf.length) {
+      lastPdf = result.pdf;
+      for (const id of ['savePdfBtn', 'openPdfBtn', 'sharePdfBtn']) $(id).disabled = false;
+      setCompileStatus(`PDF listo ✓ ${fmtSize(result.pdf.length)} en ${secs} s`, 'ok');
+      if (state.layout === 'editor') setLayout('split');
+      if (isMobile()) setMobileView('pdf');
+      renderStats();
+      await pdfViewer.load(result.pdf);
+      await saveProject();
+      return { success: true, pdfBytes: result.pdf.length, seconds: Number(secs), pages: pdfViewer.pageCount };
+    }
+    setCompileStatus(`Error de compilación (código ${result.exitCode})`, 'err');
+    showLog(true);
+    if (isMobile()) setMobileView('editor');
+    return { success: false, exitCode: result.exitCode, errors, logTail: (result.log || '').slice(-2000) };
+  } catch (e) {
+    appendLog('EXCEPCIÓN: ' + (e && e.stack || e));
+    setCompileStatus('Error: ' + (e && e.message || e), 'err');
+    showLog(true);
+    return { success: false, error: String(e && e.message || e) };
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('compiling');
+    $('compileProgress').hidden = true;
+  }
+}
+$('compileBtn').addEventListener('click', compile);
+$('savePdfBtn').addEventListener('click', () => {
+  if (lastPdf) saveBytes(`${state.projectName}.pdf`, 'application/pdf', lastPdf);
+});
+$('openPdfBtn').addEventListener('click', () => {
+  if (!lastPdf) return;
+  if (window.AndroidBridge) AndroidBridge.openPdf(`${state.projectName}.pdf`, bytesToBase64(lastPdf));
+  else downloadBlob(new Blob([lastPdf], { type: 'application/pdf' }), `${state.projectName}.pdf`);
+});
+$('sharePdfBtn').addEventListener('click', () => {
+  if (!lastPdf) return;
+  if (window.AndroidBridge) AndroidBridge.sharePdf(`${state.projectName}.pdf`, bytesToBase64(lastPdf));
+  else saveBytes(`${state.projectName}.pdf`, 'application/pdf', lastPdf);
+});
+$('clearLogBtn').addEventListener('click', () => { $('log').textContent = ''; renderErrors([]); });
+$('closeLogBtn').addEventListener('click', () => showLog(false));
+
+// ---------- Hoja modal genérica (herramientas, temas, plantillas) ----------
+let sheetCleanup = null;
+function openSheet(title, build) {
+  closeSheet();
+  $('sheetTitle').textContent = title;
+  const body = $('sheetBody');
+  body.innerHTML = '';
+  $('sheetBackdrop').hidden = false;
+  sheetCleanup = build(body) || null;
+  const first = body.querySelector('input,select,button');
+  if (first && innerWidth > 699) first.focus();
+}
+function closeSheet() {
+  $('sheetBackdrop').hidden = true;
+  if (sheetCleanup) { try { sheetCleanup(); } catch {} sheetCleanup = null; }
+}
+$('sheetClose').addEventListener('click', closeSheet);
+$('sheetBackdrop').addEventListener('click', e => { if (e.target === $('sheetBackdrop')) closeSheet(); });
+function sheetActions(body, buttons) {
+  const row = document.createElement('div');
+  row.className = 'sheet-actions';
+  for (const b of buttons) {
+    const btn = document.createElement('button');
+    btn.textContent = b.label;
+    if (b.primary) btn.className = 'compile-btn';
+    btn.addEventListener('click', b.action);
+    row.appendChild(btn);
+  }
+  body.appendChild(row);
+  return row;
+}
+function choiceSheet(title, note, choices) {
+  // choices: [{label, hint, value}] -> Promise<value|null>
+  return new Promise(resolve => {
+    openSheet(title, body => {
+      if (note) {
+        const p = document.createElement('p');
+        p.className = 'sheet-note';
+        p.textContent = note;
+        body.appendChild(p);
+      }
+      const list = document.createElement('div');
+      list.className = 'choice-list';
+      for (const c of choices) {
+        const btn = document.createElement('button');
+        btn.className = 'choice-item';
+        btn.innerHTML = `<span>${escapeHtml(c.label)}</span>${c.hint ? `<small>${escapeHtml(c.hint)}</small>` : ''}`;
+        btn.addEventListener('click', () => { closeSheet(); resolve(c.value); });
+        list.appendChild(btn);
+      }
+      body.appendChild(list);
+      sheetActions(body, [{ label: 'Cancelar', action: () => { closeSheet(); resolve(null); } }]);
+    });
+  });
+}
+
+// ---------- Insertar en el editor ----------
+function ensureEditor() {
+  const f = state.files.get(state.activePath);
+  if (!editorView || !f || f.kind !== 'text') {
+    toast('Abre un archivo de texto para insertar', true);
+    return false;
+  }
+  return true;
+}
+// Inserta texto en el cursor; si contiene «|», el cursor queda ahí;
+// si contiene «§texto§», ese texto queda seleccionado.
+function insertSnippet(text) {
+  if (!ensureEditor()) return false;
+  const sel = editorView.state.selection.main;
+  let insert = text;
+  let cursorOffset = null, selectRange = null;
+  const selMatch = insert.match(/§([^§]*)§/);
+  if (selMatch) {
+    const start = insert.indexOf('§');
+    insert = insert.replace(/§([^§]*)§/, '$1');
+    selectRange = [start, start + selMatch[1].length];
+  } else if (insert.includes('|')) {
+    cursorOffset = insert.indexOf('|');
+    insert = insert.replace('|', '');
+  }
+  const from = sel.from;
+  const anchor = selectRange ? from + selectRange[0]
+    : cursorOffset != null ? from + cursorOffset : from + insert.length;
+  const head = selectRange ? from + selectRange[1] : anchor;
+  editorView.dispatch({
+    changes: { from: sel.from, to: sel.to, insert },
+    selection: { anchor, head },
+    scrollIntoView: true,
+  });
+  editorView.focus();
+  if (isMobile()) setMobileView('editor');
+  return true;
+}
+const selectedText = () => {
+  if (!editorView) return '';
+  const sel = editorView.state.selection.main;
+  return editorView.state.sliceDoc(sel.from, sel.to);
+};
+function wrapSelection(before, after, placeholder = 'texto') {
+  const sel = selectedText();
+  insertSnippet(sel ? before + sel + after : `${before}§${placeholder}§${after}`);
+}
+
+function gridPickerSheet(title, note, make) {
+  // Selector visual filas × columnas (hasta 8×8) + inserción.
+  openSheet(title, body => {
+    const p = document.createElement('p');
+    p.className = 'sheet-note';
+    p.textContent = note;
+    body.appendChild(p);
+    const label = document.createElement('div');
+    label.style.cssText = 'font-weight:700;color:var(--text-bright);margin-bottom:6px';
+    label.textContent = '3 filas × 3 columnas';
+    body.appendChild(label);
+    const grid = document.createElement('div');
+    grid.className = 'grid-picker';
+    grid.style.gridTemplateColumns = 'repeat(8,34px)';
+    let rows = 3, cols = 3;
+    const paint = () => {
+      [...grid.children].forEach((cell, i) => {
+        const r = Math.floor(i / 8) + 1, c = (i % 8) + 1;
+        cell.classList.toggle('on', r <= rows && c <= cols);
+      });
+      label.textContent = `${rows} filas × ${cols} columnas`;
+    };
+    for (let r = 1; r <= 8; r++) {
+      for (let c = 1; c <= 8; c++) {
+        const cell = document.createElement('button');
+        cell.title = `${r} × ${c}`;
+        cell.addEventListener('pointerenter', () => { rows = r; cols = c; paint(); });
+        cell.addEventListener('click', () => { rows = r; cols = c; paint(); });
+        grid.appendChild(cell);
+      }
+    }
+    body.appendChild(grid);
+    paint();
+    sheetActions(body, [
+      { label: 'Cancelar', action: closeSheet },
+      { label: 'Insertar', primary: true, action: () => { closeSheet(); insertSnippet(make(rows, cols)); } },
+    ]);
+  });
+}
+function makeTable(rows, cols) {
+  const head = Array.from({ length: cols }, (_, i) => `Columna ${i + 1}`).join(' & ');
+  const bodyRows = Array.from({ length: Math.max(0, rows - 1) }, () =>
+    Array.from({ length: cols }, () => '§dato§').join(' & ') + ' \\\\').join('\n');
+  return `\\begin{table}[h]
+\\centering
+\\begin{tabular}{${'l'.repeat(cols)}}
+\\toprule
+${head} \\\\
+\\midrule
+${bodyRows}
+\\bottomrule
+\\end{tabular}
+\\caption{§Título de la tabla§}
+\\label{tab:etiqueta}
+\\end{table}
+`;
+}
+function makeMatrix(rows, cols) {
+  const body = Array.from({ length: rows }, () =>
+    Array.from({ length: cols }, () => '0').join(' & ')).join(' \\\\\n');
+  return `$\\begin{pmatrix}\n${body}\n\\end{pmatrix}$`;
+}
+async function insertFigure() {
+  const images = [...state.files.keys()].filter(p =>
+    ['png','jpg','jpeg','gif','pdf','eps','svg','webp','bmp'].includes(extOf(p)));
+  if (!images.length) {
+    const go = await modalPrompt({
+      title: 'Sin imágenes en el proyecto',
+      text: 'Importa primero una imagen desde el dispositivo y vuelve a intentarlo.',
+      okLabel: 'Abrir archivos', input: false,
+    });
+    if (go) pickFiles();
+    return;
+  }
+  const chosen = await choiceSheet('Insertar figura', 'Elige una imagen del proyecto:',
+    images.map(p => ({ label: p, hint: fmtSize(state.files.get(p).data?.length || 0), value: p })));
+  if (!chosen) return;
+  insertSnippet(`\\begin{figure}[h]
+\\centering
+\\includegraphics[width=0.8\\textwidth]{${chosen}}
+\\caption{§Descripción de la figura§}
+\\label{fig:etiqueta}
+\\end{figure}
+`);
+}
+function projectLabels() {
+  const labels = new Set();
+  for (const f of state.files.values()) {
+    if (f.kind !== 'text') continue;
+    for (const m of f.text.matchAll(/\\label\{([^}]+)\}/g)) labels.add(m[1]);
+  }
+  return [...labels].sort();
+}
+function projectCiteKeys() {
+  const keys = new Set();
+  for (const f of state.files.values()) {
+    if (f.kind !== 'text' || !f.path.endsWith('.bib')) continue;
+    for (const m of f.text.matchAll(/@\w+\s*\{\s*([^,\s]+)/g)) keys.add(m[1]);
+  }
+  return [...keys].sort();
+}
+async function insertCite() {
+  const keys = projectCiteKeys();
+  if (!keys.length) { toast('No hay claves en los archivos .bib del proyecto', true); return; }
+  const chosen = await choiceSheet('Insertar cita', 'Claves de tu bibliografía:',
+    keys.map(k => ({ label: k, value: k })));
+  if (chosen) insertSnippet(`\\cite{${chosen}}`);
+}
+async function insertRef() {
+  const labels = projectLabels();
+  if (!labels.length) { toast('No hay etiquetas \\label en el proyecto todavía', true); return; }
+  const chosen = await choiceSheet('Insertar referencia', 'Etiquetas del proyecto:',
+    labels.map(l => ({ label: l, value: l })));
+  if (chosen) insertSnippet(`\\ref{${chosen}}`);
+}
+
+const INSERT_TOOLS = [
+  { id: 'seccion', label: 'Sección', icon: '<path d="M5 5v14M19 5v14M5 12h14"/>',
+    run: () => insertSnippet('\\section{§Título§}\n') },
+  { id: 'subseccion', label: 'Subsección', icon: '<path d="M6 6v12M18 6v12M6 12h12"/>',
+    run: () => insertSnippet('\\subsection{§Título§}\n') },
+  { id: 'negrita', label: 'Negrita', icon: '<path d="M7 4h7a4 4 0 0 1 0 8H7zM7 12h8a4 4 0 0 1 0 8H7z"/>',
+    run: () => wrapSelection('\\textbf{', '}') },
+  { id: 'cursiva', label: 'Cursiva', icon: '<path d="M14 4h5M5 20h5M15 4 9 20"/>',
+    run: () => wrapSelection('\\textit{', '}') },
+  { id: 'lista', label: 'Lista', icon: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/>',
+    run: () => insertSnippet('\\begin{itemize}\n  \\item §Primer elemento§\n  \\item Segundo elemento\n\\end{itemize}\n') },
+  { id: 'numerada', label: 'Lista numerada', icon: '<path d="M10 6h10M10 12h10M10 18h10M4 6h1v4M4 10h2M6 18H4c0-1 2-1.5 2-3"/>',
+    run: () => insertSnippet('\\begin{enumerate}\n  \\item §Primer elemento§\n  \\item Segundo elemento\n\\end{enumerate}\n') },
+  { id: 'ecuacion', label: 'Ecuación', icon: '<path d="M18 5H7l6 7-6 7h11"/>',
+    run: () => insertSnippet('\\begin{equation}\n  §E = mc^2§\n  \\label{eq:etiqueta}\n\\end{equation}\n') },
+  { id: 'fraccion', label: 'Fracción', icon: '<path d="M5 12h14M9 6h6M9 18h6"/>',
+    run: () => insertSnippet('$\\frac{§a§}{b}$') },
+  { id: 'tabla', label: 'Tabla…', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>',
+    run: () => gridPickerSheet('Insertar tabla', 'Pasa el dedo o el cursor para elegir el tamaño y pulsa Insertar.', makeTable) },
+  { id: 'matriz', label: 'Matriz…', icon: '<path d="M8 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M16 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M9 9h.01M15 9h.01M9 15h.01M15 15h.01"/>',
+    run: () => gridPickerSheet('Insertar matriz', 'Elige filas y columnas de la matriz (pmatrix).', makeMatrix) },
+  { id: 'figura', label: 'Figura…', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 3 3 4-4 4 4"/>',
+    run: insertFigure },
+  { id: 'cita', label: 'Cita \\cite…', icon: '<path d="M5 17c0-5 2-9 7-11M13 17c0-5 2-9 6-11M4 13h5v7H4zM13 13h5v7h-5z"/>',
+    run: insertCite },
+  { id: 'ref', label: 'Referencia \\ref…', icon: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 1 0-6-6l-1.5 1.5M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 1 0 6 6L12.5 17.5"/>',
+    run: insertRef },
+  { id: 'enlace', label: 'Enlace', icon: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+    run: () => insertSnippet('\\href{https://§ejemplo.com§}{texto del enlace}') },
+  { id: 'nota', label: 'Nota al pie', icon: '<path d="M6 3h12v18H6zM9 17h6M12 14v6"/>',
+    run: () => insertSnippet('\\footnote{§Texto de la nota§}') },
+  { id: 'caja', label: 'Caja tcolorbox', icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>',
+    run: () => insertSnippet('\\begin{tcolorbox}[colback=blue!5,colframe=blue!60!black,title=§Título§]\nContenido de la caja.\n\\end{tcolorbox}\n') },
+  { id: 'codigo', label: 'Código listings', icon: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
+    run: () => insertSnippet('\\begin{lstlisting}[language=Python]\n§# tu código aquí§\n\\end{lstlisting}\n') },
+  { id: 'tikz', label: 'Figura TikZ', icon: '<path d="M4 20 20 4M4 20h16M4 20V4"/>',
+    run: () => insertSnippet('\\begin{center}\n\\begin{tikzpicture}\n  \\draw[->] (0,0) -- (3,0) node[right]{$x$};\n  \\draw[->] (0,0) -- (0,2) node[above]{$y$};\n  \\draw[thick,blue] (0,0) -- (2.5,1.8);\n\\end{tikzpicture}\n\\end{center}\n') },
+];
+
+const DOC_TOOLS = [
+  { id: 'esquema', label: 'Esquema', icon: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/>',
+    run: () => { showSideView('outline'); renderOutline(); if (isMobile()) setMobileView('herramientas'); } },
+  { id: 'ir-linea', label: 'Ir a línea…', icon: '<path d="M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5"/>',
+    run: async () => {
+      const v = await modalPrompt({ title: 'Ir a línea', text: 'Número de línea del archivo activo:', value: '1', okLabel: 'Ir' });
+      const n = parseInt(v, 10);
+      if (n > 0) { if (isMobile()) setMobileView('editor'); gotoLine(n); }
+    } },
+  { id: 'comentar', label: 'Comentar %', icon: '<path d="M19 5 5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>',
+    run: () => { if (ensureEditor()) { toggleComment(editorView); editorView.focus(); } } },
+  { id: 'duplicar', label: 'Duplicar línea', icon: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    run: () => { if (ensureEditor()) { copyLineDown(editorView); editorView.focus(); } } },
+  { id: 'formatear', label: 'Formatear sangría', icon: '<path d="M4 6h16M8 12h12M8 18h12M4 12l2 2-2 2"/>',
+    run: formatIndent },
+  { id: 'contar', label: 'Contar palabras', icon: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/>',
+    run: () => { renderStats(); toast(statsText()); } },
+];
+
+function formatIndent() {
+  if (!ensureEditor()) return;
+  const doc = editorView.state.doc.toString();
+  const unit = ' '.repeat(state.tabSize);
+  let depth = 0;
+  const out = doc.split('\n').map(raw => {
+    const line = raw.trim();
+    if (!line) return '';
+    if (/^\\end\{/.test(line)) depth = Math.max(0, depth - 1);
+    const indented = unit.repeat(depth) + line;
+    if (/^\\begin\{/.test(line) && !/\\end\{/.test(line)) depth++;
+    return indented;
+  }).join('\n');
+  if (out !== doc) {
+    const pos = editorView.state.selection.main.head;
+    editorView.dispatch({
+      changes: { from: 0, to: doc.length, insert: out },
+      selection: { anchor: Math.min(pos, out.length) },
+    });
+    toast('Sangría formateada');
+  } else toast('La sangría ya estaba formateada');
+  editorView.focus();
+}
+
+// ---------- Estadísticas y esquema ----------
+function documentStats() {
+  const main = state.files.get(state.mainPath);
+  const text = main && main.kind === 'text' ? main.text : '';
+  const plain = text
+    .replace(/%.*$/gm, ' ')
+    .replace(/\\[a-zA-Z@]+\*?(\[[^\]]*\])?/g, ' ')
+    .replace(/[{}$&#^_~\\]/g, ' ');
+  const words = plain.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+  return {
+    words,
+    chars: text.length,
+    lines: text ? text.split('\n').length : 0,
+    pages: pdfViewer.pageCount || Math.max(1, Math.round(words / 450)),
+    pagesEstimated: !pdfViewer.pageCount,
+  };
+}
+function statsText() {
+  const s = documentStats();
+  return `${s.words.toLocaleString('es')} palabras · ${s.chars.toLocaleString('es')} caracteres · ${s.pages} página(s)${s.pagesEstimated ? ' (estimadas)' : ''}`;
+}
+function renderStats() {
+  const s = documentStats();
+  $('docStats').innerHTML =
+    `Palabras: <b>${s.words.toLocaleString('es')}</b><br>` +
+    `Caracteres: <b>${s.chars.toLocaleString('es')}</b> · Líneas: <b>${s.lines}</b><br>` +
+    `Páginas: <b>${s.pages}</b>${s.pagesEstimated ? ' (estimadas, compila para el dato real)' : ' (del último PDF)'}`;
+  $('statusWords').textContent = `${s.words.toLocaleString('es')} palabras`;
+}
+let statsTimer = null;
+function scheduleStats() {
+  clearTimeout(statsTimer);
+  statsTimer = setTimeout(renderStats, 600);
+}
+const OUTLINE_LEVELS = { part: 0, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4 };
+function renderOutline() {
+  const host = $('outlineList');
+  host.innerHTML = '';
+  const main = state.files.get(state.mainPath);
+  if (!main || main.kind !== 'text') {
+    host.innerHTML = '<div class="outline-empty">El archivo principal no es un .tex.</div>';
+    return;
+  }
+  const items = [];
+  main.text.split('\n').forEach((line, i) => {
+    const m = line.match(/\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\{([^}]*)\}/);
+    if (m) items.push({ level: OUTLINE_LEVELS[m[1]], kind: m[1], title: m[2] || '(sin título)', line: i + 1 });
+  });
+  if (!items.length) {
+    host.innerHTML = '<div class="outline-empty">Sin secciones todavía. Inserta una con Herramientas → Sección, o escribe \\section{Título}.</div>';
+    return;
+  }
+  for (const item of items) {
+    const el = document.createElement('div');
+    el.className = 'outline-item';
+    el.style.paddingLeft = (9 + item.level * 16) + 'px';
+    el.innerHTML = `<span class="lvl">${item.kind}</span><span class="ttl">${escapeHtml(item.title)}</span><span class="ln">${item.line}</span>`;
+    el.addEventListener('click', () => {
+      showInEditor(state.mainPath);
+      if (isMobile()) setMobileView('editor');
+      gotoLine(item.line);
+    });
+    host.appendChild(el);
+  }
+}
+
+// ---------- Plantillas ----------
+async function applyTemplate(template) {
+  const ok = await modalPrompt({
+    title: `Plantilla: ${template.name}`,
+    text: 'Se reemplazará el proyecto actual por esta plantilla. Exporta un .zip antes si quieres conservarlo.',
+    okLabel: 'Usar plantilla', input: false,
+  });
+  if (!ok) return false;
+  state.files.clear();
+  editorStates.clear();
+  await idb.clear();
+  for (const [path, text] of Object.entries(template.files)) {
+    state.files.set(path, { path, kind: 'text', text, dirty: true });
+  }
+  state.mainPath = 'main.tex';
+  state.projectName = template.id;
+  $('projectName').value = template.id;
+  state.openTabs = Object.keys(template.files);
+  state.activePath = null;
+  showInEditor('main.tex');
+  renderOutline();
+  renderStats();
+  scheduleSave();
+  if (isMobile()) setMobileView('editor');
+  toast(`Plantilla «${template.name}» lista. Pulsa Compilar.`);
+  return true;
+}
+
+// ---------- Temas: lista, XML y editor personalizado ----------
+function themeCard(theme) {
+  const v = resolveTheme(theme);
+  const card = document.createElement('button');
+  card.className = 'theme-card' + (theme.id === state.themeId ? ' active' : '');
+  card.dataset.themeId = theme.id;
+  card.title = `Tema ${theme.name} (${theme.type})`;
+  card.innerHTML = `
+    <div class="theme-preview" style="background:${v.bg};color:${v.text}">
+      <span class="tp-cmd" style="color:${v.cmd}">\\section</span>{<span style="color:${v.string}">Hola</span>}<br>
+      <span style="color:${v.comment}">% comentario</span><br>
+      $x^2$ <span style="color:${v.number}">42</span>
+    </div>
+    <div class="theme-swatches">
+      <span style="background:${v.accent}"></span><span style="background:${v.cmd}"></span>
+      <span style="background:${v.string}"></span><span style="background:${v.cyan}"></span>
+      <span style="background:${v.orange}"></span><span style="background:${v.red}"></span>
+    </div>
+    <div class="theme-name"><span>${escapeHtml(theme.name)}</span>
+      ${theme.custom ? '<span class="custom-badge">XML</span>' : ''}
+      ${theme.id === state.themeId ? '<span class="check">✓</span>' : ''}
+      ${theme.custom ? '<span class="theme-del" data-del title="Eliminar tema">✕</span>' : ''}
+    </div>`;
+  card.addEventListener('click', async e => {
+    if (e.target.closest('[data-del]')) {
+      e.stopPropagation();
+      const ok = await modalPrompt({
+        title: 'Eliminar tema', text: `¿Eliminar el tema personalizado «${theme.name}»?`,
+        okLabel: 'Eliminar', input: false,
+      });
+      if (!ok) return;
+      state.customThemes = state.customThemes.filter(th => th.id !== theme.id);
+      if (state.themeId === theme.id) applyTheme(THEMES[0]);
+      else { renderThemeList(); syncThemeSelect(); scheduleSave(); }
+      return;
+    }
+    applyTheme(theme);
+    toast(`Tema «${theme.name}» aplicado`);
+  });
+  return card;
+}
+function renderThemeList() {
+  const host = $('themeList');
+  if (!host) return;
+  host.innerHTML = '';
+  const groups = [
+    ['Oscuros', allThemes().filter(th => th.type === 'oscuro')],
+    ['Claros', allThemes().filter(th => th.type === 'claro')],
+  ];
+  for (const [label, themes] of groups) {
+    if (!themes.length) continue;
+    const title = document.createElement('div');
+    title.className = 'theme-group-title';
+    title.textContent = `${label} (${themes.length})`;
+    host.appendChild(title);
+    const grid = document.createElement('div');
+    grid.className = 'theme-grid';
+    for (const th of themes) grid.appendChild(themeCard(th));
+    host.appendChild(grid);
+  }
+}
+function syncThemeSelect() {
+  const sel = $('themeSelect');
+  if (!sel) return;
+  sel.innerHTML = '';
+  for (const th of allThemes()) {
+    const opt = document.createElement('option');
+    opt.value = th.id;
+    opt.textContent = `${th.name} (${th.type})`;
+    sel.appendChild(opt);
+  }
+  sel.value = state.themeId;
+}
+function slugifyTheme(name) {
+  const base = 'custom-' + name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom-tema';
+  let id = base, i = 2;
+  while (allThemes().some(th => th.id === id)) id = `${base}-${i++}`;
+  return id;
+}
+function addCustomTheme({ name, type, colors }, { apply = true } = {}) {
+  const theme = { id: slugifyTheme(name), name, type, colors, custom: true };
+  state.customThemes.push(theme);
+  if (apply) applyTheme(theme);
+  else { renderThemeList(); syncThemeSelect(); scheduleSave(); }
+  return theme;
+}
+function importThemeXml(xmlText) {
+  const parsed = themeFromXml(xmlText);
+  const theme = addCustomTheme(parsed);
+  toast(`Tema «${theme.name}» importado y aplicado`);
+  return theme;
+}
+function exportThemeXml(theme = currentTheme) {
+  const xml = themeToXml(theme);
+  const fileName = `tema-${theme.id}.xml`;
+  saveBytes(fileName, 'text/xml', strToU8(xml));
+  return xml;
+}
+function openCustomThemeEditor() {
+  const draft = {
+    name: currentTheme.name + ' personalizado',
+    type: currentTheme.type,
+    colors: { ...currentTheme.colors },
+  };
+  openSheet('Crear tema personalizado', body => {
+    const note = document.createElement('p');
+    note.className = 'sheet-note';
+    note.textContent = 'Ajusta los colores y mira el resultado en vivo. Al guardar, el tema queda en tu lista y puedes exportarlo como .xml.';
+    body.appendChild(note);
+    const nameLabel = document.createElement('label');
+    nameLabel.textContent = 'Nombre del tema';
+    const nameInput = document.createElement('input');
+    nameInput.value = draft.name;
+    nameInput.addEventListener('input', () => { draft.name = nameInput.value; });
+    nameLabel.appendChild(nameInput);
+    body.appendChild(nameLabel);
+    const typeLabel = document.createElement('label');
+    typeLabel.textContent = 'Tipo';
+    const typeSelect = document.createElement('select');
+    typeSelect.innerHTML = '<option value="oscuro">Oscuro</option><option value="claro">Claro</option>';
+    typeSelect.value = draft.type;
+    typeSelect.addEventListener('change', () => { draft.type = typeSelect.value; preview(); });
+    typeLabel.appendChild(typeSelect);
+    body.appendChild(typeLabel);
+    const grid = document.createElement('div');
+    grid.className = 'color-editor';
+    for (const [, key, label] of COLOR_KEYS) {
+      const row = document.createElement('div');
+      row.className = 'color-row';
+      const input = document.createElement('input');
+      input.type = 'color';
+      input.value = draft.colors[key];
+      const hex = document.createElement('span');
+      hex.className = 'chex';
+      hex.textContent = draft.colors[key];
+      input.addEventListener('input', () => {
+        draft.colors[key] = input.value;
+        hex.textContent = input.value;
+        preview();
+      });
+      const name = document.createElement('span');
+      name.className = 'cname';
+      name.textContent = label;
+      row.append(input, name, hex);
+      grid.appendChild(row);
+    }
+    body.appendChild(grid);
+    const preview = () => applyThemeToCss({ id: 'preview', ...draft });
+    let savedTheme = false;
+    sheetActions(body, [
+      { label: 'Cancelar', action: () => { applyTheme(currentTheme, { persist: false }); closeSheet(); } },
+      { label: 'Guardar tema', primary: true, action: () => {
+        const name = draft.name.trim() || 'Mi tema';
+        savedTheme = true;
+        closeSheet();
+        const theme = addCustomTheme({ name, type: draft.type, colors: { ...draft.colors } });
+        toast(`Tema «${theme.name}» guardado`);
+      } },
+    ]);
+    return () => { if (!savedTheme) applyThemeToCss(currentTheme); };
+  });
+}
+
+// ---------- Paleta de comandos ----------
+function commandList() {
+  const cmds = [
+    { label: 'Compilar documento', hint: 'Ctrl+Enter', run: compile },
+    { label: 'Abrir archivos del dispositivo…', run: pickFiles },
+    { label: 'Exportar proyecto .zip', run: exportZip },
+    { label: 'Nuevo archivo…', run: () => newFile() },
+    { label: 'Guardar proyecto', hint: 'Ctrl+S', run: () => { saveProject(); toast('Proyecto guardado'); } },
+    { label: 'Mostrar/ocultar registro', hint: 'Ctrl+J', run: () => showLog($('logPanel').hidden) },
+    { label: 'Buscar en el proyecto', hint: 'Ctrl+Shift+F', run: () => { showSideView('search'); $('searchInput').focus(); } },
+    { label: 'Esquema del documento', run: () => { showSideView('outline'); renderOutline(); } },
+    { label: 'Contar palabras', run: () => toast(statsText()) },
+    { label: 'Formatear sangría', run: formatIndent },
+    { label: 'Comentar / descomentar', hint: 'Ctrl+/', run: () => { if (ensureEditor()) toggleComment(editorView); } },
+    { label: 'Duplicar línea', run: () => { if (ensureEditor()) copyLineDown(editorView); } },
+    { label: 'Importar tema .xml…', run: () => $('themeFileInput').click() },
+    { label: 'Exportar tema actual .xml', run: () => exportThemeXml() },
+    { label: 'Crear tema personalizado…', run: openCustomThemeEditor },
+  ];
+  for (const tool of INSERT_TOOLS) cmds.push({ label: `Insertar: ${tool.label.replace(/…$/, '')}`, run: tool.run });
+  for (const tpl of TEMPLATES) cmds.push({ label: `Plantilla: ${tpl.name}`, run: () => applyTemplate(tpl) });
+  for (const th of allThemes()) {
+    cmds.push({ label: `Tema: ${th.name}`, hint: th.type, run: () => { applyTheme(th); toast(`Tema «${th.name}» aplicado`); } });
+  }
+  for (const [value, label] of [['pdflatex', 'pdfLaTeX'], ['xelatex', 'XeLaTeX'], ['lualatex', 'LuaLaTeX']]) {
+    cmds.push({ label: `Motor: ${label}`, run: () => setEngine(value) });
+  }
+  return cmds;
+}
+let paletteIndex = 0, paletteItems = [];
+function openPalette() {
+  $('paletteBackdrop').hidden = false;
+  const input = $('paletteInput');
+  input.value = '';
+  renderPalette('');
+  setTimeout(() => input.focus(), 30);
+}
+function closePalette() { $('paletteBackdrop').hidden = true; }
+function renderPalette(query) {
+  const q = query.trim().toLowerCase();
+  paletteItems = commandList().filter(c => !q || c.label.toLowerCase().includes(q)).slice(0, 60);
+  paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
+  const host = $('paletteList');
+  host.innerHTML = '';
+  paletteItems.forEach((cmd, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'palette-item' + (i === paletteIndex ? ' selected' : '');
+    btn.innerHTML = `<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg><span>${escapeHtml(cmd.label)}</span>${cmd.hint ? `<small>${escapeHtml(cmd.hint)}</small>` : ''}`;
+    btn.addEventListener('click', () => { closePalette(); cmd.run(); });
+    btn.addEventListener('pointerenter', () => { paletteIndex = i; renderPalette($('paletteInput').value); });
+    host.appendChild(btn);
+  });
+  if (!paletteItems.length) {
+    host.innerHTML = '<div class="outline-empty">Sin comandos para esa búsqueda.</div>';
+  }
+}
+$('paletteInput').addEventListener('input', e => { paletteIndex = 0; renderPalette(e.target.value); });
+$('paletteInput').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); paletteIndex = Math.min(paletteItems.length - 1, paletteIndex + 1); renderPalette(e.target.value); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); paletteIndex = Math.max(0, paletteIndex - 1); renderPalette(e.target.value); }
+  else if (e.key === 'Enter') {
+    e.preventDefault();
+    const cmd = paletteItems[paletteIndex];
+    if (cmd) { closePalette(); cmd.run(); }
+  } else if (e.key === 'Escape') closePalette();
+});
+$('paletteBackdrop').addEventListener('click', e => { if (e.target === $('paletteBackdrop')) closePalette(); });
+$('paletteBtn').addEventListener('click', openPalette);
+
+// ---------- Vistas laterales y navegación móvil ----------
+const isMobile = () => innerWidth < 700;
+function showSideView(view) {
+  document.querySelectorAll('#activitybar [data-view]').forEach(b =>
+    b.classList.toggle('active', b.dataset.view === view));
+  document.querySelectorAll('.side-view').forEach(v =>
+    v.classList.toggle('active', v.id === 'view-' + view));
+  $('sidebar').classList.remove('hidden');
+  if (view === 'outline') renderOutline();
+  if (view === 'tools') renderStats();
+  if (editorView) setTimeout(() => editorView.requestMeasure(), 60);
+  if (pdfViewer.doc && pdfViewer.fitWidth) setTimeout(() => pdfViewer.render(), 60);
+}
+const MOBILE_VIEWS = {
+  archivos: 'explorer', herramientas: 'tools', ajustes: 'themes',
+};
+function setMobileView(view) {
+  state.mobileView = view;
+  document.body.dataset.mobileView = view;
+  document.querySelectorAll('#bottomnav [data-mobile]').forEach(b =>
+    b.classList.toggle('active', b.dataset.mobile === view));
+  if (MOBILE_VIEWS[view]) showSideView(MOBILE_VIEWS[view]);
+  if (view === 'pdf' && pdfViewer.doc && pdfViewer.fitWidth) {
+    setTimeout(() => pdfViewer.render(), 60);
+  }
+  if (view === 'editor' && editorView) {
+    setTimeout(() => { editorView.requestMeasure(); }, 60);
+  }
+}
+document.querySelectorAll('#bottomnav [data-mobile]').forEach(btn =>
+  btn.addEventListener('click', () => setMobileView(btn.dataset.mobile)));
+
+function setEngine(value) {
+  state.engine = value;
+  $('engine').value = value;
+  $('defaultEngine').value = value;
+  $('statusEngine').textContent = { pdflatex: 'pdfLaTeX', xelatex: 'XeLaTeX', lualatex: 'LuaLaTeX' }[value];
+  scheduleSave();
+}
+
+// ---------- Construcción de herramientas/temas/plantillas ----------
+function toolButton(tool) {
+  const btn = document.createElement('button');
+  btn.className = 'tool-btn';
+  btn.dataset.tool = tool.id;
+  btn.innerHTML = `<svg viewBox="0 0 24 24">${tool.icon}</svg><span>${escapeHtml(tool.label)}</span>`;
+  btn.addEventListener('click', tool.run);
+  return btn;
+}
+function buildTools() {
+  const insertGrid = $('insertGrid');
+  insertGrid.innerHTML = '';
+  for (const tool of INSERT_TOOLS) insertGrid.appendChild(toolButton(tool));
+  const docGrid = $('docGrid');
+  docGrid.innerHTML = '';
+  for (const tool of DOC_TOOLS) docGrid.appendChild(toolButton(tool));
+
+  const palette = $('symbolPalette');
+  palette.innerHTML = '';
+  for (const group of SYMBOL_GROUPS) {
+    const wrap = document.createElement('div');
+    wrap.className = 'symbol-group';
+    const h = document.createElement('h5');
+    h.textContent = group.name;
+    wrap.appendChild(h);
+    const row = document.createElement('div');
+    row.className = 'symbol-row';
+    for (const [glyph, code] of group.items) {
+      const btn = document.createElement('button');
+      btn.className = 'symbol-btn';
+      btn.textContent = glyph;
+      btn.title = code;
+      btn.dataset.symbol = code;
+      btn.addEventListener('click', () => insertSnippet(code.includes('{}') ? code.replace('{}', '{§x§}') : code));
+      row.appendChild(btn);
+    }
+    wrap.appendChild(row);
+    palette.appendChild(wrap);
+  }
+
+  const tplHost = $('templateList');
+  tplHost.innerHTML = '';
+  for (const tpl of TEMPLATES) {
+    const card = document.createElement('button');
+    card.className = 'template-card';
+    card.dataset.template = tpl.id;
+    card.innerHTML = `<h4>${escapeHtml(tpl.name)}</h4><p>${escapeHtml(tpl.desc)}</p>`;
+    card.addEventListener('click', () => applyTemplate(tpl));
+    tplHost.appendChild(card);
+  }
+  renderStats();
+}
+
+
+// ---------- Disposición, paneles y ajustes ----------
+function setLayout(layout) {
+  state.layout = layout;
+  document.body.dataset.layout = layout;
+  document.querySelectorAll('[data-layout]').forEach(b =>
+    b.classList.toggle('active', b.dataset.layout === layout));
+  if (layout !== 'editor' && pdfViewer.doc && pdfViewer.fitWidth) {
+    setTimeout(() => pdfViewer.render(), 60);
+  }
+  if (editorView) setTimeout(() => editorView.requestMeasure(), 60);
+}
+document.querySelectorAll('[data-layout]').forEach(b =>
+  b.addEventListener('click', () => setLayout(b.dataset.layout)));
+
+document.querySelectorAll('#activitybar [data-view]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const view = btn.dataset.view;
+    const sidebar = $('sidebar');
+    const already = btn.classList.contains('active') && !sidebar.classList.contains('hidden');
+    if (already && !isMobile()) {
+      sidebar.classList.add('hidden');
+      btn.classList.remove('active');
+      if (editorView) setTimeout(() => editorView.requestMeasure(), 60);
+      if (pdfViewer.doc && pdfViewer.fitWidth) setTimeout(() => pdfViewer.render(), 60);
+      return;
+    }
+    showSideView(view);
+  });
+});
+$('refreshOutlineBtn').addEventListener('click', renderOutline);
+$('importThemeBtn').addEventListener('click', () => $('themeFileInput').click());
+$('exportThemeBtn').addEventListener('click', () => exportThemeXml());
+$('customThemeBtn').addEventListener('click', openCustomThemeEditor);
+$('themeFileInput').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    importThemeXml(await file.text());
+  } catch (err) {
+    toast('No se pudo importar el tema: ' + err.message, true);
+  }
+});
+$('themeSelect').addEventListener('change', e => setThemeById(e.target.value));
+$('defaultEngine').addEventListener('change', e => setEngine(e.target.value));
+
+function makeResizer(el, onDrag) {
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    const move = ev => onDrag(ev);
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      if (editorView) editorView.requestMeasure();
+      if (pdfViewer.doc && pdfViewer.fitWidth) pdfViewer.render();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  });
+}
+makeResizer($('splitResizer'), e => {
+  const area = $('splitArea').getBoundingClientRect();
+  const pct = Math.min(78, Math.max(22, ((e.clientX - area.left) / area.width) * 100));
+  $('editorPane').style.flex = `1 1 ${pct}%`;
+  $('pdfPane').style.flex = `1 1 ${100 - pct}%`;
+});
+makeResizer($('sidebarResizer'), e => {
+  const w = Math.min(420, Math.max(170, e.clientX - 52));
+  $('sidebar').style.width = w + 'px';
+});
+makeResizer($('logResizer'), e => {
+  const h = Math.min(innerHeight * 0.65, Math.max(110, innerHeight - 26 - e.clientY));
+  $('logPanel').style.height = h + 'px';
+});
+
+function applyEditorSettings() {
+  if (!editorView) return;
+  editorView.dispatch({
+    effects: [
+      fontCompartment.reconfigure(EditorView.theme({
+        '&': { fontSize: state.fontSize + 'px' },
+        '.cm-content': { fontFamily: 'var(--font-mono)', caretColor: 'var(--cursor)' },
+      })),
+      wrapCompartment.reconfigure(state.wordWrap ? EditorView.lineWrapping : []),
+      tabCompartment.reconfigure([EditorState.tabSize.of(state.tabSize), indentUnit.of(' '.repeat(state.tabSize))]),
+    ],
+  });
+  // Los estados guardados de otros archivos se regeneran con los ajustes nuevos
+  for (const [path, st] of editorStates) {
+    if (path !== state.activePath) editorStates.delete(path);
+  }
+}
+$('fontSize').addEventListener('input', e => {
+  state.fontSize = Number(e.target.value);
+  $('fontSizeVal').textContent = state.fontSize + ' px';
+  applyEditorSettings(); scheduleSave();
+});
+$('wordWrap').addEventListener('change', e => {
+  state.wordWrap = e.target.checked;
+  applyEditorSettings(); scheduleSave();
+});
+$('tabSize').addEventListener('change', e => {
+  state.tabSize = Number(e.target.value);
+  applyEditorSettings(); scheduleSave();
+});
+$('searchInput').addEventListener('input', runSearch);
+$('importBtn').addEventListener('click', pickFiles);
+$('importBtn2').addEventListener('click', pickFiles);
+$('exportZipBtn').addEventListener('click', exportZip);
+$('newFileBtn').addEventListener('click', () => newFile());
+$('newFolderBtn').addEventListener('click', newFolder);
+$('projectName').addEventListener('input', e => {
+  state.projectName = e.target.value.trim() || 'mi-documento';
+  renderTree(); scheduleSave();
+});
+$('engine').addEventListener('change', e => setEngine(e.target.value));
+$('resetBtn').addEventListener('click', async () => {
+  const ok = await modalPrompt({
+    title: 'Restaurar plantilla',
+    text: 'Se reemplazará todo el proyecto por la plantilla inicial. Exporta un .zip antes si quieres conservarlo.',
+    okLabel: 'Restaurar', input: false,
+  });
+  if (!ok) return;
+  state.files.clear();
+  editorStates.clear();
+  await idb.clear();
+  state.files.set('main.tex', { path: 'main.tex', kind: 'text', text: TEMPLATE, dirty: true });
+  state.files.set('refs.bib', { path: 'refs.bib', kind: 'text', text: BIB_TEMPLATE, dirty: true });
+  state.mainPath = 'main.tex';
+  state.openTabs = ['main.tex', 'refs.bib'];
+  state.activePath = null;
+  showInEditor('main.tex');
+  scheduleSave();
+});
+addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    $('paletteBackdrop').hidden ? openPalette() : closePalette();
+  }
+  if (e.key === 'Escape') { closePalette(); closeSheet(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); compile(); }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    document.querySelector('[data-view="search"]').click();
+    $('searchInput').focus();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+    e.preventDefault();
+    showLog($('logPanel').hidden);
+  }
+});
+
+// ---------- Arranque ----------
+(async function init() {
+  await restoreProject();
+  currentTheme = findTheme(state.themeId);
+  applyThemeToCss(currentTheme);
+  $('projectName').value = state.projectName;
+  $('engine').value = state.engine;
+  $('statusEngine').textContent = { pdflatex: 'pdfLaTeX', xelatex: 'XeLaTeX', lualatex: 'LuaLaTeX' }[state.engine];
+  $('fontSize').value = state.fontSize;
+  $('fontSizeVal').textContent = state.fontSize + ' px';
+  $('wordWrap').checked = state.wordWrap;
+  $('tabSize').value = String(state.tabSize);
+  $('defaultEngine').value = state.engine;
+  setLayout('split');
+  buildTools();
+  renderThemeList();
+  syncThemeSelect();
+  showInEditor(state.activePath || state.mainPath);
+  renderOutline();
+  renderStats();
+  setMobileView(isMobile() ? 'editor' : state.mobileView);
+  if (!isMobile() && innerWidth < 1024) $('sidebar').classList.add('hidden');
+  setCompileStatus('Listo · compila 100 % local');
+  window.__latexLocal = {
+    compile, importFiles, showInEditor, setLayout, setMobileView, showSideView,
+    setThemeById, applyTheme, importThemeXml, exportThemeXml, openCustomThemeEditor,
+    insertSnippet, makeTable, makeMatrix, applyTemplate, openPalette, closePalette,
+    renderOutline, documentStats, formatIndent,
+    get themes() { return allThemes().map(th => ({ id: th.id, name: th.name, type: th.type, custom: !!th.custom })); },
+    get currentThemeId() { return currentTheme.id; },
+    get templates() { return TEMPLATES.map(t => t.id); },
+    get lastPdfBytes() { return lastPdf ? lastPdf.length : 0; },
+    get pdfPages() { return pdfViewer.pageCount; },
+    get files() { return [...state.files.keys()]; },
+    get activePath() { return state.activePath; },
+    state,
+  };
+  window.__ready = true;
+})();

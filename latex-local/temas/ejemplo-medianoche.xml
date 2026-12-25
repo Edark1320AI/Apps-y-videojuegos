@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ejemplo de tema personalizado para LaTeX Local.
+  Impórtalo desde la app: Temas > Importar tema .xml
+
+  Formato:
+    <tema nombre="Nombre visible" tipo="oscuro|claro">
+      <color nombre="fondo">#rrggbb</color>
+      ...
+    </tema>
+
+  Colores obligatorios: fondo, panel, texto, acento.
+  El resto es opcional: si falta alguno, la app lo deriva de la paleta.
+  Nombres disponibles: fondo, panel, barra, borde, texto, texto-fuerte,
+  tenue, acento, seleccion, comando, cadena, numero, comentario,
+  verde, rojo, amarillo, cian, morado, naranja.
+-->
+<tema nombre="Medianoche" tipo="oscuro">
+  <color nombre="fondo">#0f1420</color>
+  <color nombre="panel">#151c2c</color>
+  <color nombre="barra">#0b0f18</color>
+  <color nombre="borde">#26314a</color>
+  <color nombre="texto">#dbe4f5</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#6b7a99</color>
+  <color nombre="acento">#5ea8ff</color>
+  <color nombre="seleccion">#24365c</color>
+  <color nombre="comando">#c792ea</color>
+  <color nombre="cadena">#9ece6a</color>
+  <color nombre="numero">#ff9e64</color>
+  <color nombre="comentario">#5b6b8c</color>
+  <color nombre="verde">#3ddc84</color>
+  <color nombre="rojo">#ff5c7a</color>
+  <color nombre="amarillo">#ffd166</color>
+  <color nombre="cian">#4dd0e1</color>
+  <color nombre="morado">#b388ff</color>
+  <color nombre="naranja">#ffab70</color>
+</tema>
