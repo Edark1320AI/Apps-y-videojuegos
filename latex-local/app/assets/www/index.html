@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark light">
+<title>LaTeX Local</title>
+<script src="compat.js"></script>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+</head>
+<body data-layout="split" data-mobile-view="inicio" data-app-view="home">
+<header id="topbar">
+  <div class="brand" title="LaTeX Local v0.6 · ir al inicio">
+    <span class="brand-mark">TeX</span>
+    <span class="brand-name">LaTeX <b>Local</b></span>
+  </div>
+  <div class="project-box">
+    <input id="projectName" value="mi-documento" aria-label="Nombre del proyecto" spellcheck="false" autocomplete="off">
+    <span id="mainFileBadge" title="Archivo principal de compilación">main.tex</span>
+  </div>
+  <div class="top-actions">
+    <button id="homeTopBtn" class="icon-btn" title="Pantalla de inicio: proyectos y plantillas">
+      <svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
+      <span>Inicio</span>
+    </button>
+    <button id="paletteBtn" class="icon-btn" title="Paleta de comandos (Ctrl+K)">
+      <svg viewBox="0 0 24 24"><path d="m8 6-5 6 5 6M16 6l5 6-5 6"/></svg>
+      <span>Comandos</span>
+    </button>
+    <button id="importBtn" class="icon-btn" title="Abrir archivos del dispositivo (.tex, .bib, imágenes, fuentes, .zip)">
+      <svg viewBox="0 0 24 24"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+      <span>Abrir</span>
+    </button>
+    <button id="exportZipBtn" class="icon-btn hide-narrow" title="Exportar proyecto como .zip">
+      <svg viewBox="0 0 24 24"><path d="M12 13V3m0 0 4 4m-4-4L8 7"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+      <span>Exportar</span>
+    </button>
+    <div class="layout-switch" role="group" aria-label="Disposición">
+      <button data-layout="editor" title="Solo editor"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h6M7 13h10M7 17h8"/></svg></button>
+      <button data-layout="split" class="active" title="Editor y PDF"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button>
+      <button data-layout="pdf" title="Solo PDF"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></button>
+    </div>
+    <select id="engine" aria-label="Motor de compilación" title="Motor de compilación">
+      <option value="pdflatex">pdfLaTeX</option>
+      <option value="xelatex">XeLaTeX</option>
+      <option value="lualatex">LuaLaTeX</option>
+    </select>
+    <button id="compileBtn" class="compile-btn" title="Compilar (Ctrl+Enter)">
+      <svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/></svg>
+      <span>Compilar</span>
+    </button>
+  </div>
+  <div id="compileProgress" hidden><div id="compileProgressBar"></div></div>
+</header>
+
+
+<main id="homeView">
+  <div class="home-inner">
+    <div class="home-hero">
+      <div class="home-hero-text">
+        <h1>Bienvenido a LaTeX Local</h1>
+        <p>Artículos científicos, libros, recetarios y presentaciones,
+        compilados 100 % en este dispositivo, sin internet.</p>
+        <span id="homeProjectCount"></span>
+      </div>
+      <div class="home-hero-actions">
+        <button id="homeNewBtn" class="compile-btn">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Nuevo proyecto</span>
+        </button>
+        <button id="homeImportBtn" class="icon-btn">
+          <svg viewBox="0 0 24 24"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+          <span>Importar</span>
+        </button>
+      </div>
+    </div>
+    <div class="home-search">
+      <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
+      <input id="homeSearch" placeholder="Buscar proyectos…" spellcheck="false" autocomplete="off">
+    </div>
+    <h2 class="home-section-title">Mis proyectos</h2>
+    <div id="projectGrid" class="project-grid"></div>
+    <h2 class="home-section-title">Plantillas</h2>
+    <p class="home-section-sub">Toca una plantilla para crear un proyecto nuevo y abrirlo en el editor.</p>
+    <div id="homeTemplateGrid" class="home-template-grid"></div>
+  </div>
+</main>
+
+<div id="workbench">
+  <nav id="activitybar" aria-label="Vistas">
+    <button id="homeBtn" title="Pantalla de inicio: proyectos y plantillas">
+      <svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
+    </button>
+    <button data-view="explorer" class="active" title="Explorador de archivos">
+      <svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+    </button>
+    <button data-view="search" title="Buscar en el proyecto">
+      <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
+    </button>
+    <button data-view="tools" title="Herramientas e insertar">
+      <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3z"/></svg>
+    </button>
+    <button data-view="outline" title="Esquema del documento">
+      <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>
+    </button>
+    <button data-view="packages" title="Paquetes TeX Live">
+      <svg viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>
+    </button>
+    <span class="activity-spacer"></span>
+    <button data-view="themes" title="Temas y personalización">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="9.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="9.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="15.5" r="1.4" fill="currentColor" stroke="none"/><path d="M12 21c4 0 9-2.5 9-7"/></svg>
+    </button>
+    <button data-view="settings" title="Ajustes">
+      <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+    </button>
+  </nav>
+
+  <aside id="sidebar">
+    <section class="side-view active" id="view-explorer">
+      <div class="side-head">
+        <span>EXPLORADOR</span>
+        <div class="side-tools">
+          <button id="newFileBtn" title="Nuevo archivo"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M12 11v6M9 14h6"/></svg></button>
+          <button id="newFolderBtn" title="Nueva carpeta"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg></button>
+          <button id="importBtn2" title="Abrir archivos del dispositivo"><svg viewBox="0 0 24 24"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button>
+        </div>
+      </div>
+      <div id="projectTreeName" class="tree-root">mi-documento</div>
+      <div id="fileTree" role="tree"></div>
+      <div class="side-foot">
+        <p>Arrastra archivos aquí o pulsa <b>Abrir</b> para importar .tex, .bib, imágenes, fuentes o un .zip.</p>
+      </div>
+    </section>
+
+    <section class="side-view" id="view-search">
+      <div class="side-head"><span>BUSCAR</span></div>
+      <div class="search-box">
+        <input id="searchInput" placeholder="Buscar en el proyecto…" spellcheck="false" autocomplete="off">
+        <div id="searchMeta"></div>
+      </div>
+      <div id="searchResults"></div>
+    </section>
+
+    <section class="side-view" id="view-tools">
+      <div class="side-head"><span>HERRAMIENTAS</span></div>
+      <div class="side-scroll" id="toolsScroll">
+        <h4 class="side-subtitle">Insertar</h4>
+        <div class="tool-grid" id="insertGrid"></div>
+        <h4 class="side-subtitle">Símbolos y ecuaciones</h4>
+        <input id="symbolSearch" class="theme-search" type="search"
+          placeholder="Buscar símbolo: integral, alpha, suma…" autocomplete="off">
+        <div id="symbolPalette"></div>
+        <h4 class="side-subtitle">Plantillas de proyecto</h4>
+        <div id="templateList"></div>
+        <h4 class="side-subtitle">Documento</h4>
+        <div class="tool-grid" id="docGrid"></div>
+        <div id="docStats" class="doc-stats"></div>
+      </div>
+    </section>
+
+    <section class="side-view" id="view-outline">
+      <div class="side-head">
+        <span>ESQUEMA</span>
+        <div class="side-tools">
+          <button id="refreshOutlineBtn" title="Actualizar esquema"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4"/></svg></button>
+        </div>
+      </div>
+      <div id="outlineList" class="side-scroll"></div>
+      <div class="side-foot"><p>Secciones del archivo principal. Toca una para saltar a su línea.</p></div>
+    </section>
+
+    <section class="side-view" id="view-packages">
+      <div class="side-head"><span>PAQUETES</span></div>
+      <div class="side-pad">
+        <div class="pkg-card">
+          <h3>TeX Live extra</h3>
+          <p>Incluido en la app, sin internet: TikZ, Beamer, tcolorbox, BibLaTeX, siunitx, glossaries y cientos de paquetes más, con babel en español.</p>
+          <span class="pkg-badge ok">Instalado · offline</span>
+        </div>
+        <div class="pkg-card muted">
+          <h3>Paquetes CTAN bajo demanda</h3>
+          <p>Descargar paquetes extra de CTAN una vez y guardarlos en el dispositivo para usarlos sin internet.</p>
+          <span class="pkg-badge">Próximamente</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="side-view" id="view-themes">
+      <div class="side-head"><span>TEMAS</span></div>
+      <div class="side-scroll">
+        <div class="theme-actions">
+          <button id="importThemeBtn" class="wide-btn">Importar tema .xml</button>
+          <button id="exportThemeBtn" class="wide-btn">Exportar tema actual .xml</button>
+          <button id="customThemeBtn" class="wide-btn">Crear tema personalizado</button>
+        </div>
+        <input id="themeSearch" class="theme-search" type="search" placeholder="Buscar tema…" autocomplete="off">
+        <div id="themeList"></div>
+      </div>
+    </section>
+
+    <section class="side-view" id="view-settings">
+      <div class="side-head"><span>AJUSTES</span></div>
+      <div class="side-pad settings side-scroll">
+        <label>Tamaño de fuente del editor
+          <span class="range-row"><input type="range" id="fontSize" min="11" max="22" step="1"><b id="fontSizeVal"></b></span>
+        </label>
+        <label class="check"><input type="checkbox" id="wordWrap"> Ajuste de línea</label>
+        <label>Tabulación
+          <select id="tabSize"><option>2</option><option>4</option></select>
+        </label>
+        <label>Motor por defecto
+          <select id="defaultEngine">
+            <option value="pdflatex">pdfLaTeX</option>
+            <option value="xelatex">XeLaTeX</option>
+            <option value="lualatex">LuaLaTeX</option>
+          </select>
+        </label>
+        <label>Tema
+          <select id="themeSelect"></select>
+        </label>
+        <hr>
+        <button id="resetBtn" class="wide-btn">Crear proyecto de ejemplo</button>
+        <p class="about">LaTeX Local v0.4 · TeX Live 2026 (BusyTeX) · compilación 100 % local, sin internet. 20 temas famosos + temas personalizados en XML.</p>
+      </div>
+    </section>
+  </aside>
+  <div id="sidebarResizer" title="Arrastra para redimensionar el PDF · doble toque restablece"></div>
+
+  <div id="mainArea">
+    <div id="splitArea">
+      <section id="editorPane">
+        <div id="tabbar"></div>
+        <div id="breadcrumb"></div>
+        <div id="quickBar" role="toolbar" aria-label="Acciones rápidas"></div>
+        <div id="editorHost"></div>
+        <div id="binaryPreview" hidden></div>
+      </section>
+      <div id="splitResizer" title="Arrastra para redimensionar"></div>
+      <section id="pdfPane">
+        <div id="pdfToolbar">
+          <span class="pdf-title">Vista previa</span>
+          <span id="pdfPageInfo">Sin PDF</span>
+          <span class="spacer"></span>
+          <button id="zoomOut" title="Alejar">−</button>
+          <span id="zoomLabel">100 %</span>
+          <button id="zoomIn" title="Acercar">+</button>
+          <button id="zoomFit" title="Ajustar al ancho">Ajustar</button>
+          <span class="toolbar-sep"></span>
+          <button id="savePdfBtn" disabled title="Guardar PDF en Descargas">Guardar</button>
+          <button id="openPdfBtn" disabled title="Abrir con otra app">Abrir</button>
+          <button id="sharePdfBtn" disabled title="Compartir PDF">Compartir</button>
+        </div>
+        <div id="pdfScroll">
+          <div id="pdfEmpty">
+            <svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+            <p>Pulsa <b>Compilar</b> para generar el PDF.</p>
+            <small>Todo se compila en este dispositivo, sin internet.</small>
+          </div>
+          <div id="pdfPages"></div>
+        </div>
+      </section>
+    </div>
+
+    <section id="logPanel" hidden>
+      <div id="logResizer" title="Arrastra para redimensionar"></div>
+      <div id="logHead">
+        <span class="log-tab active">Registro de compilación</span>
+        <span id="logMeta"></span>
+        <span class="spacer"></span>
+        <button id="clearLogBtn">Limpiar</button>
+        <button id="closeLogBtn" title="Cerrar panel">✕</button>
+      </div>
+      <div id="errorList"></div>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</div>
+
+<footer id="statusbar">
+  <span id="statusProject" class="status-item">⎇ mi-documento</span>
+  <span id="statusCompile" class="status-item">Listo</span>
+  <span class="spacer"></span>
+  <span id="statusWords" class="status-item hide-narrow"></span>
+  <span id="statusCursor" class="status-item">Ln 1, Col 1</span>
+  <span class="status-item hide-narrow">UTF-8</span>
+  <span id="statusLang" class="status-item hide-narrow">LaTeX</span>
+  <span id="statusEngine" class="status-item">pdfLaTeX</span>
+</footer>
+
+<nav id="bottomnav" aria-label="Navegación principal">
+  <button data-mobile="inicio" class="active">
+    <svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
+    <span>Inicio</span>
+  </button>
+  <button data-mobile="archivos">
+    <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    <span>Archivos</span>
+  </button>
+  <button data-mobile="editor">
+    <svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h5M10 17h5"/></svg>
+    <span>Editor</span>
+  </button>
+  <button data-mobile="pdf">
+    <svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+    <span>PDF</span>
+  </button>
+  <button data-mobile="herramientas">
+    <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3z"/></svg>
+    <span>Herramientas</span>
+  </button>
+  <button data-mobile="ajustes">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="9.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="9.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="15.5" r="1.4" fill="currentColor" stroke="none"/><path d="M12 21c4 0 9-2.5 9-7"/></svg>
+    <span>Temas</span>
+  </button>
+</nav>
+
+<div id="dropOverlay" hidden><div>Suelta los archivos para importarlos al proyecto</div></div>
+<div id="modalBackdrop" hidden>
+  <div id="modal" role="dialog" aria-modal="true">
+    <h3 id="modalTitle"></h3>
+    <p id="modalText"></p>
+    <input id="modalInput" spellcheck="false" autocomplete="off">
+    <div class="modal-actions">
+      <button id="modalCancel">Cancelar</button>
+      <button id="modalOk" class="compile-btn">Aceptar</button>
+    </div>
+  </div>
+</div>
+<div id="sheetBackdrop" hidden>
+  <div id="sheet" role="dialog" aria-modal="true">
+    <div id="sheetHead">
+      <h3 id="sheetTitle"></h3>
+      <button id="sheetClose" title="Cerrar">✕</button>
+    </div>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+<div id="paletteBackdrop" hidden>
+  <div id="palette" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
+    <input id="paletteInput" placeholder="Escribe un comando… (compilar, tema, tabla, plantilla)" spellcheck="false" autocomplete="off">
+    <div id="paletteList"></div>
+  </div>
+</div>
+<input type="file" id="fileInput" multiple hidden
+  accept=".tex,.bib,.sty,.cls,.bst,.txt,.md,.png,.jpg,.jpeg,.gif,.pdf,.eps,.svg,.ttf,.otf,.zip">
+<input type="file" id="themeFileInput" hidden accept=".xml,text/xml,application/xml">
+<div id="toast" hidden></div>
+<script type="module" src="app.bundle.js"></script>
+</body>
+</html>

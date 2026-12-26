@@ -1,4 +1,4 @@
-// LaTeX Local v0.5 — zoom con dedos, 34 temas, paneles
+// LaTeX Local v0.6 — zoom con dedos, 34 temas, paneles
 // redimensionables, barra rápida, editor de ecuaciones,
 // herramientas, celular y tablet, compilación 100% local.
 import { EditorView, basicSetup } from 'codemirror';
@@ -11,9 +11,9 @@ import { StreamLanguage, indentUnit, syntaxHighlighting, HighlightStyle } from '
 import { tags as t } from '@lezer/highlight';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import * as pdfjsLib from 'pdfjs-dist';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { unzipSync, zipSync, strToU8 } from 'fflate';
-import { BusyTexRunner, PdfLatex, XeLatex, LuaLatex } from '../../engine-test/node_modules/texlyre-busytex/dist/index.js';
+import { BusyTexRunner, PdfLatex, XeLatex, LuaLatex } from 'texlyre-busytex';
 import { THEMES, COLOR_KEYS, resolveTheme, applyThemeToCss, themeToXml, themeFromXml, isHexColor } from './themes.js';
 import { TEMPLATES } from './templates.js';
 import { MATH_CATALOG, MATH_CATALOG_COUNT } from './symbols.js';

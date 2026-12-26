@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build manual (sin Gradle) del APK LaTeX Local v0.5: javac + aapt2 + d8 + zipalign + apksigner.
+# Build manual (sin Gradle) del APK de LaTeX Local: javac + aapt2 + d8 + zipalign + apksigner.
 # Requiere: curl, unzip, tar, zip, python3. Descarga JDK 17 + Android platform 35/build-tools 35
 # a toolchain/ si faltan. Los assets del motor se toman de engine-test/ (ya descargados).
 set -euo pipefail
@@ -11,9 +11,10 @@ BT="$SDK/build-tools/35.0.0"
 ANDROID_JAR="$SDK/platforms/android-35/android.jar"
 BUILD="$ROOT/build"
 DIST="$ROOT/dist"
-APK="$DIST/latex-local-v0.5.apk"
+VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$ROOT/app/AndroidManifest.xml")"
+APK="$DIST/latex-local-v$VERSION.apk"
 BUSYTEX_SRC="$ROOT/engine-test/public/core/busytex"
-TEXLYRE_SRC="$ROOT/engine-test/node_modules/texlyre-busytex"
+TEXLYRE_SRC="$ROOT/web-src/node_modules/texlyre-busytex"
 
 mkdir -p "$TC" "$BUILD" "$DIST" "$BUILD/tmp"
 export TMPDIR="$BUILD/tmp"
@@ -97,7 +98,7 @@ find "$ROOT/app/src" -name '*.java' > "$BUILD/sources.txt"
 # --- Alinear + firmar (debug) ---
 echo "== zipalign + apksigner =="
 "$BT/zipalign" -f -p 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
-KEYSTORE="$TC/debug.keystore"
+KEYSTORE="${KEYSTORE:-$TC/debug.keystore}"
 if [ ! -f "$KEYSTORE" ]; then
   "$JDK/bin/keytool" -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
     -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
