@@ -38,7 +38,8 @@ try {
   await page.waitForFunction(() => window.__ready, null, { timeout: 30000 }).catch(() => {});
   check(await page.evaluate(() => !!window.__ready), 'la app arranca');
   check(await page.evaluate(() => window.__latexLocal.templates.length >= 11), 'hay plantillas');
-  await page.evaluate(() => window.__latexLocal.createFromTemplate(window.__latexLocal.templates[0]));
+  await page.locator('.home-template-card').first().click();
+  await page.waitForFunction(() => window.__latexLocal.view !== 'home', null, { timeout: 30000 }).catch(() => {});
   check(await page.evaluate(() => window.__latexLocal.view !== 'home'), 'crear proyecto abre el editor');
   await page.evaluate(() => window.__latexLocal.compile());
   await page.waitForFunction(() => window.__latexLocal.pdfPages > 0, null, { timeout: 300000 }).catch(() => {});
