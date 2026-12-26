@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="SynthWave 84" tipo="oscuro">
+  <color nombre="fondo">#262335</color>
+  <color nombre="panel">#241b2f</color>
+  <color nombre="barra">#1e1729</color>
+  <color nombre="borde">#495495</color>
+  <color nombre="texto">#f0eff1</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#848bbd</color>
+  <color nombre="acento">#f936b1</color>
+  <color nombre="seleccion">#463465</color>
+  <color nombre="comando">#f936b1</color>
+  <color nombre="cadena">#72f1b8</color>
+  <color nombre="numero">#fede5d</color>
+  <color nombre="comentario">#848bbd</color>
+  <color nombre="verde">#72f1b8</color>
+  <color nombre="rojo">#fe4450</color>
+  <color nombre="amarillo">#fede5d</color>
+  <color nombre="cian">#36f9f6</color>
+  <color nombre="morado">#b893ce</color>
+  <color nombre="naranja">#f97e72</color>
+</tema>

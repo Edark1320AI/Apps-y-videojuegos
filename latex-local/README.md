@@ -1,36 +1,29 @@
-# LaTeX Local v0.4 para Android
+# LaTeX Local v0.5 para Android
 
 Editor y compilador de LaTeX **100 % local** en tu celular o tablet Android, estilo Overleaf/VS Code, pero **sin servidor y sin internet**: todo compila en el dispositivo. La app ni siquiera tiene permiso de INTERNET.
 
-## Novedades de la v0.4
+## Novedades de la v0.5
 
-- **Pantalla de inicio**: al abrir la app ves tus proyectos y las plantillas. Buscador, botón Nuevo proyecto e Importar, todo en un solo lugar.
-- **Múltiples proyectos**: crea, abre, renombra, duplica, exporta en ZIP y borra proyectos. Tu documento de versiones anteriores se migra automáticamente y aparece en el inicio.
-- **Plantillas nuevas**:
-  - **Artículo científico**: resumen, palabras clave, metodología, resultados con tabla y figura, discusión y referencias BibLaTeX.
-  - **Libro**: portada, índice y capítulos en archivos separados.
-  - **Recetario**: portada, índice y recetas con ingredientes, preparación, tiempos y porciones en cajas de colores.
-  - **Presentación Beamer** de diapositivas y **documento en blanco**, destacadas en el inicio.
-  - Se mantienen Artículo, Informe/Tesis, Carta, CV, Examen y Tarea. En total **11 plantillas** en español.
-- **Imágenes del dispositivo**: importa fotos y gráficos, míralos con miniatura en el explorador e insértalos como figura con vista previa; compilan con `\includegraphics` sin internet.
+- **Zoom con los dedos en el PDF**: pellizca con dos dedos para acercar y alejar, arrastra para moverte por la página con inercia y haz doble toque para alternar entre ajuste de ancho y 200 %. Al soltar, la página se vuelve a renderizar nítida. Los botones −/+/Ajustar siguen ahí y sincronizados.
+- **34 temas, mejorados y nuevos**: los 20 anteriores fueron reauditados para que el código y la interfaz se lean mejor (contraste y sintaxis cuidados tema por tema). Nuevos oscuros: SynthWave 84, Palenight, Ayu Dark, Everforest Dark, Kanagawa, Rosé Pine, GitHub Dark y Catppuccin Frappé. Nuevos claros: Rosé Pine Dawn, Everforest Light, Kanagawa Lotus, Flexoki Light, Modus Operandi y PaperColor Light. Selector con buscador y vista previa fiel.
+- **Temas XML**: cada tema tiene su archivo `.xml` en la carpeta `latex-local/temas/` de este repositorio, listo para importar; también puedes exportar el tuyo y crear temas personalizados con el editor de colores.
+- **Paneles redimensionables**: arrastra los divisores para hacer más ancho o angosto el PDF de la derecha, el panel lateral de archivos/configuración y el registro inferior. Recuerda tus tamaños y con doble toque vuelve al tamaño por defecto.
+- **Barra rápida de botones** sobre el editor: deshacer, rehacer, negrita, cursiva, subrayado, sección, listas, ecuación, fracción, figura, tabla, cita, referencia, enlace, nota, comentar, buscar y compilar.
+- **Editor visual de ecuaciones**: arma la ecuación con plantillas y mírala renderizada tal como quedará en el PDF, antes de insertarla. Pega LaTeX y velo renderizado, copia el LaTeX, insértala como `$...$`, `\[...\]` o ecuación numerada, y edita ecuaciones que ya estén en tu documento.
+- **Catálogo de 350 símbolos** de matemáticas y física con buscador: alfabeto griego completo en minúsculas y mayúsculas con variantes, latín matemático (`\mathbb`, `\mathcal`, `\mathfrak`…), integrales con límites (definida, doble, triple, de contorno), sumas y productorias con límites, límites, derivadas, constantes de física como `\hbar`, `k_B` y `\mu_0`, operadores, relaciones y funciones.
 
-## Qué incluye
+## Qué incluye además
 
-- **Motores TeX Live 2026** (BusyTeX en WebAssembly): pdfLaTeX, XeLaTeX y LuaLaTeX, con BibTeX, Biber y makeindex automáticos.
-- **Paquete texlive-extra ya instalado** en el APK: TikZ/PGF, Beamer, BibLaTeX, tcolorbox, amsmath, amssymb, array, booktabs, tabularx, multirow, xcolor, geometry, hyperref, siunitx, listings, graphicx, circuitikz, chemfig, glossaries y cientos de paquetes más.
-- **Español de fábrica**: babel en español incluido.
-- **Editor CodeMirror 6**: resaltado LaTeX, numeración, autocompletado de comandos, `\ref` y `\cite`, buscar/reemplazar, pestañas y autoguardado.
-- **Visor PDF integrado** (PDF.js) con scroll, zoom y guardar/abrir/compartir.
-- **Archivos del dispositivo**: importar `.tex`, `.bib`, `.sty`, `.cls`, imágenes, fuentes y proyectos `.zip`; exportar cada proyecto en ZIP.
-- **20 temas famosos** (10 oscuros desde Dracula y Cobalt2, 10 claros) y **temas personalizados XML** importables/exportables.
-- **Celular y tablet**: panel dividido en tablet; navegación inferior en celular.
-- **Herramientas**: paleta de símbolos, generador de tablas y matrices, insertar figura/cita/referencia, esquema del documento, contador de palabras y paleta de comandos (Ctrl+K).
+- Pantalla de inicio con **tus proyectos** y **11 plantillas** en español: artículo científico, libro, recetario, presentación Beamer, documento en blanco, artículo, informe/tesis, carta, CV, examen y tarea.
+- **Motores TeX Live 2026**: pdfLaTeX, XeLaTeX y LuaLaTeX, con BibTeX, Biber y makeindex automáticos.
+- **Paquete texlive-extra ya instalado**: TikZ, Beamer, BibLaTeX, tcolorbox, amsmath, amssymb, array, booktabs, tabularx, multirow, xcolor y cientos de paquetes más, sin descargar nada.
+- **Babel en español**, editor CodeMirror 6 con autocompletado, visor PDF integrado, importar imágenes y archivos del dispositivo, proyectos `.zip`, y diseño para celular y tablet.
 
 ## Descarga e instalación
 
-Descarga `latex-local-v0.4.apk` (~281 MB, incluye los paquetes TeX) e instálalo en Android 8.0 o superior. Al ser una app fuera de Play Store, Android pedirá permitir la instalación desde esa fuente. Actualiza sobre versiones anteriores sin perder tus proyectos.
+Descarga `latex-local-v0.5.apk` (~282 MB, incluye los paquetes TeX) e instálalo en Android 8.0 o superior. Al ser una app fuera de Play Store, Android pedirá permitir la instalación desde esa fuente. Actualiza sobre versiones anteriores sin perder tus proyectos.
 
-SHA-256 del APK: `4496da69608ba3a14b8fe4818a9434862c50953e9e0df938885179e82667d09a`
+SHA-256 del APK: `dcb4b3941c1d4138bf30ae7ec8d29e5ecfdf0c822c6a4905fb31aa8a6f463444`
 
 ## Limitaciones conocidas
 
@@ -42,6 +35,6 @@ SHA-256 del APK: `4496da69608ba3a14b8fe4818a9434862c50953e9e0df938885179e82667d0
 
 ## Licencia
 
-El motor texlyre-busytex/BusyTeX es AGPL-3.0; el código fuente de la app va adjunto en `latex-local-v0.4-fuente.zip` y en la carpeta `latex-local/` de este repositorio. CodeMirror 6, PDF.js y fflate son MIT/Apache-2.0. Los paquetes TeX Live conservan sus licencias (LPPL y otras).
+El motor texlyre-busytex/BusyTeX es AGPL-3.0; el código fuente de la app va adjunto en `latex-local-v0.5-fuente.zip` y en la carpeta `latex-local/` de este repositorio. CodeMirror 6, PDF.js, KaTeX y fflate son MIT/Apache-2.0. Los paquetes TeX Live conservan sus licencias (LPPL y otras).
 
 Hecha por diversión y para uso propio, con ayuda de IA.

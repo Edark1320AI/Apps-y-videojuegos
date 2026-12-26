@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Catppuccin Frappé" tipo="oscuro">
+  <color nombre="fondo">#303446</color>
+  <color nombre="panel">#292c3c</color>
+  <color nombre="barra">#232634</color>
+  <color nombre="borde">#4d5163</color>
+  <color nombre="texto">#c6d0f5</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#8f97b0</color>
+  <color nombre="acento">#8caaee</color>
+  <color nombre="seleccion">#414559</color>
+  <color nombre="comando">#ca9ee6</color>
+  <color nombre="cadena">#a6d189</color>
+  <color nombre="numero">#ef9f76</color>
+  <color nombre="comentario">#8f97b0</color>
+  <color nombre="verde">#a6d189</color>
+  <color nombre="rojo">#e78284</color>
+  <color nombre="amarillo">#e5c890</color>
+  <color nombre="cian">#81c8be</color>
+  <color nombre="morado">#ca9ee6</color>
+  <color nombre="naranja">#ef9f76</color>
+</tema>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Quiet Light" tipo="claro">
+  <color nombre="fondo">#f5f5f5</color>
+  <color nombre="panel">#e0e0e0</color>
+  <color nombre="barra">#e4e4e4</color>
+  <color nombre="borde">#c7c7c7</color>
+  <color nombre="texto">#333333</color>
+  <color nombre="texto-fuerte">#1a1a1a</color>
+  <color nombre="tenue">#757575</color>
+  <color nombre="acento">#705697</color>
+  <color nombre="seleccion">#b0a4c1</color>
+  <color nombre="comando">#705697</color>
+  <color nombre="cadena">#3e7f24</color>
+  <color nombre="numero">#aa5d00</color>
+  <color nombre="comentario">#757575</color>
+  <color nombre="verde">#428826</color>
+  <color nombre="rojo">#aa3731</color>
+  <color nombre="amarillo">#aa5d00</color>
+  <color nombre="cian">#4172b2</color>
+  <color nombre="morado">#705697</color>
+  <color nombre="naranja">#aa5d00</color>
+</tema>

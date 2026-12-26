@@ -1,9 +1,12 @@
-// LaTeX Local v0.4 — pantalla de inicio, múltiples proyectos,
+// LaTeX Local v0.5 — zoom con dedos, 34 temas, paneles
+// redimensionables, barra rápida, editor de ecuaciones,
 // herramientas, celular y tablet, compilación 100% local.
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState, Compartment } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
-import { indentWithTab, toggleComment, copyLineDown } from '@codemirror/commands';
+import { indentWithTab, toggleComment, copyLineDown, undo, redo } from '@codemirror/commands';
+import { openSearchPanel } from '@codemirror/search';
+import katex from 'katex';
 import { StreamLanguage, indentUnit, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
@@ -13,7 +16,7 @@ import { unzipSync, zipSync, strToU8 } from 'fflate';
 import { BusyTexRunner, PdfLatex, XeLatex, LuaLatex } from '../../engine-test/node_modules/texlyre-busytex/dist/index.js';
 import { THEMES, COLOR_KEYS, resolveTheme, applyThemeToCss, themeToXml, themeFromXml, isHexColor } from './themes.js';
 import { TEMPLATES } from './templates.js';
-import { SYMBOL_GROUPS } from './symbols.js';
+import { MATH_CATALOG, MATH_CATALOG_COUNT } from './symbols.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.mjs', location.href).href;
 
@@ -750,6 +753,9 @@ function editorExtensions() {
       { key: 'Mod-Enter', run: () => { compile(); return true; } },
       { key: 'Mod-s', run: () => { saveProject(); toast('Proyecto guardado en el dispositivo'); return true; } },
       { key: 'Mod-/', run: toggleComment },
+      { key: 'Mod-b', run: () => { wrapSelection('\\textbf{', '}'); return true; } },
+      { key: 'Mod-i', run: () => { wrapSelection('\\textit{', '}'); return true; } },
+      { key: 'Mod-u', run: () => { wrapSelection('\\underline{', '}'); return true; } },
       { key: 'Alt-Shift-ArrowDown', run: copyLineDown },
       { key: 'Mod-k', run: () => { openPalette(); return true; } },
     ]),
@@ -777,6 +783,7 @@ function updateCursorStatus(edState) {
   const pos = edState.selection.main.head;
   const line = edState.doc.lineAt(pos);
   $('statusCursor').textContent = `Ln ${line.number}, Col ${pos - line.from + 1}`;
+  updateQuickBarState(edState);
 }
 function getEditorState(path) {
   if (!editorStates.has(path)) {
@@ -1316,9 +1323,14 @@ function gotoLine(lineNo) {
   editorView.focus();
 }
 
-// ---------- Visor PDF (PDF.js en canvas) ----------
+// ---------- Visor PDF (PDF.js en canvas, zoom con dedos) ----------
 const pdfViewer = {
-  doc: null, scale: 1, fitWidth: true, rendering: false, pageCount: 0,
+  doc: null, scale: 1, fitScale: 1, fitWidth: true,
+  rendering: false, renderQueued: null, pageCount: 0,
+  clampScale(s) { return Math.min(4, Math.max(0.3, s)); },
+  updateZoomLabel(scale = this.scale) {
+    $('zoomLabel').textContent = Math.round(scale * 100) + ' %';
+  },
   async load(bytes) {
     if (this.doc) { try { await this.doc.destroy?.(); } catch {} }
     const data = bytes.slice(); // pdf.js se queda con el buffer
@@ -1330,11 +1342,13 @@ const pdfViewer = {
       wasmUrl: new URL('vendor/wasm/', location.href).href,
     }).promise;
     this.pageCount = this.doc.numPages;
+    this.fitWidth = true;
     $('pdfEmpty').style.display = 'none';
     await this.render();
   },
-  async render() {
-    if (!this.doc || this.rendering) return;
+  async render(opts = {}) {
+    if (!this.doc) return;
+    if (this.rendering) { this.renderQueued = opts; return; }
     this.rendering = true;
     try {
       const host = $('pdfPages');
@@ -1342,10 +1356,14 @@ const pdfViewer = {
       const availWidth = Math.max(280, scroll.clientWidth - 28);
       const first = await this.doc.getPage(1);
       const baseViewport = first.getViewport({ scale: 1 });
-      if (this.fitWidth) this.scale = availWidth / baseViewport.width;
-      $('zoomLabel').textContent = Math.round(this.scale * 100) + ' %';
+      this.fitScale = availWidth / baseViewport.width;
+      if (this.fitWidth) this.scale = this.fitScale;
+      this.scale = this.clampScale(this.scale);
+      this.updateZoomLabel();
+      host.style.transform = '';
       host.innerHTML = '';
       const dpr = Math.min(devicePixelRatio || 1, 2);
+      const jobs = [];
       for (let i = 1; i <= this.pageCount; i++) {
         const page = await this.doc.getPage(i);
         const viewport = page.getViewport({ scale: this.scale });
@@ -1359,6 +1377,13 @@ const pdfViewer = {
         canvas.style.height = Math.floor(viewport.height) + 'px';
         wrap.appendChild(canvas);
         host.appendChild(wrap);
+        jobs.push({ page, canvas, viewport, dpr });
+      }
+      if (opts.scroll) {
+        scroll.scrollLeft = Math.max(0, opts.scroll.left);
+        scroll.scrollTop = Math.max(0, opts.scroll.top);
+      }
+      for (const { page, canvas, viewport, dpr } of jobs) {
         const ctx = canvas.getContext('2d');
         ctx.scale(dpr, dpr);
         await page.render({ canvasContext: ctx, viewport }).promise;
@@ -1366,6 +1391,11 @@ const pdfViewer = {
       this.updatePageInfo();
     } finally {
       this.rendering = false;
+      if (this.renderQueued) {
+        const queued = this.renderQueued;
+        this.renderQueued = null;
+        this.render(queued);
+      }
     }
   },
   updatePageInfo() {
@@ -1378,11 +1408,23 @@ const pdfViewer = {
     }
     $('pdfPageInfo').textContent = `Página ${current} de ${this.pageCount}`;
   },
-  async zoom(factor) {
+  // Zoom centrado en un punto del visor (coordenadas relativas al contenedor).
+  async zoom(factor, focal) {
+    if (!this.doc) return;
+    const scroll = $('pdfScroll');
+    const fx = focal?.x ?? scroll.clientWidth / 2;
+    const fy = focal?.y ?? scroll.clientHeight / 2;
+    const old = this.scale;
+    const next = this.clampScale(old * factor);
     this.fitWidth = false;
-    this.scale = Math.min(4, Math.max(0.25, this.scale * factor));
-    await this.render();
+    this.scale = next;
+    const ratio = next / old;
+    await this.render({ scroll: {
+      left: (scroll.scrollLeft + fx) * ratio - fx,
+      top: (scroll.scrollTop + fy) * ratio - fy,
+    } });
   },
+  async setScale(next, focal) { return this.zoom(next / this.scale, focal); },
   async fit() { this.fitWidth = true; await this.render(); },
 };
 $('pdfScroll').addEventListener('scroll', () => pdfViewer.updatePageInfo());
@@ -1394,6 +1436,147 @@ addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => { if (pdfViewer.doc && pdfViewer.fitWidth) pdfViewer.render(); }, 250);
 });
+
+// Gestos táctiles del visor: pellizco para zoom (transformación suave
+// durante el gesto y re-render nítido al soltar), arrastre con un dedo
+// para desplazar (con inercia) y doble toque ajuste <-> 200 %.
+(() => {
+  const scroll = $('pdfScroll');
+  const pages = $('pdfPages');
+  const pointers = new Map();
+  let pinch = null, pan = null, lastTap = null, momentumRaf = null;
+  const rel = e => {
+    const r = scroll.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const stopMomentum = () => {
+    if (momentumRaf) cancelAnimationFrame(momentumRaf);
+    momentumRaf = null;
+  };
+  const startMomentum = (vx, vy) => {
+    stopMomentum();
+    let last = performance.now();
+    const step = now => {
+      const dt = Math.min(50, now - last); last = now;
+      scroll.scrollLeft -= vx * dt;
+      scroll.scrollTop -= vy * dt;
+      const decay = Math.pow(0.94, dt / 16.7);
+      vx *= decay; vy *= decay;
+      if (Math.abs(vx) > 0.02 || Math.abs(vy) > 0.02) momentumRaf = requestAnimationFrame(step);
+      else momentumRaf = null;
+    };
+    momentumRaf = requestAnimationFrame(step);
+  };
+  scroll.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    stopMomentum();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { scroll.setPointerCapture(e.pointerId); } catch {}
+    scroll.classList.add('gesturing');
+    if (pointers.size === 2 && pdfViewer.doc) {
+      const [a, b] = [...pointers.values()];
+      const sr = scroll.getBoundingClientRect();
+      const pr = pages.getBoundingClientRect();
+      const focal = { x: (a.x + b.x) / 2 - sr.left, y: (a.y + b.y) / 2 - sr.top };
+      pinch = {
+        startDist: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)),
+        startScale: pdfViewer.scale,
+        focalStart: focal, focalNow: focal,
+        scrollLeft: scroll.scrollLeft, scrollTop: scroll.scrollTop,
+        factor: 1,
+      };
+      pan = null;
+      pages.classList.add('gesture-transform');
+      pages.style.transformOrigin =
+        `${focal.x + sr.left - pr.left}px ${focal.y + sr.top - pr.top}px`;
+    } else if (pointers.size === 1) {
+      pan = {
+        id: e.pointerId, x: e.clientX, y: e.clientY,
+        scrollLeft: scroll.scrollLeft, scrollTop: scroll.scrollTop,
+        moved: 0, t: performance.now(),
+        lastX: e.clientX, lastY: e.clientY, lastT: performance.now(), vx: 0, vy: 0,
+      };
+    }
+  });
+  scroll.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const sr = scroll.getBoundingClientRect();
+      const dist = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+      const target = pdfViewer.clampScale(pinch.startScale * dist / pinch.startDist);
+      pinch.factor = target / pinch.startScale;
+      pinch.focalNow = { x: (a.x + b.x) / 2 - sr.left, y: (a.y + b.y) / 2 - sr.top };
+      pages.style.transform = `scale(${pinch.factor})`;
+      scroll.scrollLeft = pinch.scrollLeft - (pinch.focalNow.x - pinch.focalStart.x);
+      scroll.scrollTop = pinch.scrollTop - (pinch.focalNow.y - pinch.focalStart.y);
+      pdfViewer.updateZoomLabel(target);
+      e.preventDefault();
+    } else if (pan && e.pointerId === pan.id) {
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      pan.moved = Math.max(pan.moved, Math.hypot(dx, dy));
+      scroll.scrollLeft = pan.scrollLeft - dx;
+      scroll.scrollTop = pan.scrollTop - dy;
+      const now = performance.now(), dt = Math.max(1, now - pan.lastT);
+      pan.vx = (e.clientX - pan.lastX) / dt;
+      pan.vy = (e.clientY - pan.lastY) / dt;
+      pan.lastX = e.clientX; pan.lastY = e.clientY; pan.lastT = now;
+      if (pan.moved > 4) e.preventDefault();
+    }
+  });
+  const endPointer = async e => {
+    const wasPinch = pinch && pointers.size >= 2;
+    pointers.delete(e.pointerId);
+    if (wasPinch && pointers.size < 2) {
+      const { factor, focalStart, focalNow, scrollLeft, scrollTop, startScale } = pinch;
+      pinch = null;
+      pages.style.transform = '';
+      pages.classList.remove('gesture-transform');
+      if (pdfViewer.doc && Math.abs(factor - 1) > 0.01) {
+        pdfViewer.fitWidth = false;
+        pdfViewer.scale = pdfViewer.clampScale(startScale * factor);
+        await pdfViewer.render({ scroll: {
+          left: (scrollLeft + focalStart.x) * factor - focalNow.x,
+          top: (scrollTop + focalStart.y) * factor - focalNow.y,
+        } });
+      } else {
+        pdfViewer.updateZoomLabel();
+      }
+      pan = null;
+    } else if (pan && e.pointerId === pan.id) {
+      const finished = pan;
+      pan = null;
+      const duration = performance.now() - finished.t;
+      if (finished.moved < 10 && duration < 300 && pdfViewer.doc) {
+        const tap = { t: performance.now(), x: e.clientX, y: e.clientY };
+        if (lastTap && tap.t - lastTap.t < 350 &&
+            Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 48) {
+          lastTap = null;
+          const focal = rel(e);
+          if (pdfViewer.fitWidth || pdfViewer.scale <= pdfViewer.fitScale * 1.05) {
+            await pdfViewer.setScale(2, focal);
+          } else {
+            await pdfViewer.fit();
+          }
+        } else {
+          lastTap = tap;
+        }
+      } else if (finished.moved >= 10 &&
+                 (Math.abs(finished.vx) > 0.15 || Math.abs(finished.vy) > 0.15)) {
+        startMomentum(finished.vx, finished.vy);
+      }
+    }
+    if (!pointers.size) scroll.classList.remove('gesturing');
+  };
+  scroll.addEventListener('pointerup', endPointer);
+  scroll.addEventListener('pointercancel', endPointer);
+  scroll.addEventListener('wheel', e => {
+    if (!(e.ctrlKey || e.metaKey) || !pdfViewer.doc) return;
+    e.preventDefault();
+    pdfViewer.zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, rel(e));
+  }, { passive: false });
+})();
 
 // ---------- Compilación ----------
 let runner = null, runnerInit = null, spanishFiles = null, lastPdf = null;
@@ -1798,6 +1981,8 @@ const INSERT_TOOLS = [
     run: () => insertSnippet('\\begin{equation}\n  §E = mc^2§\n  \\label{eq:etiqueta}\n\\end{equation}\n') },
   { id: 'fraccion', label: 'Fracción', icon: '<path d="M5 12h14M9 6h6M9 18h6"/>',
     run: () => insertSnippet('$\\frac{§a§}{b}$') },
+  { id: 'ecuaciones', label: 'Ecuaciones…', icon: '<path d="M18 5H7l6 7-6 7h11M4 19h4"/>',
+    run: () => openEquationEditor() },
   { id: 'tabla', label: 'Tabla…', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>',
     run: () => gridPickerSheet('Insertar tabla', 'Pasa el dedo o el cursor para elegir el tamaño y pulsa Insertar.', makeTable) },
   { id: 'matriz', label: 'Matriz…', icon: '<path d="M8 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M16 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M9 9h.01M15 9h.01M9 15h.01M15 15h.01"/>',
@@ -1838,6 +2023,379 @@ const DOC_TOOLS = [
   { id: 'contar', label: 'Contar palabras', icon: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/>',
     run: () => { renderStats(); toast(statsText()); } },
 ];
+
+
+// ---------- Barra rápida del editor ----------
+const QUICK_ACTIONS = [
+  { id: 'deshacer', label: 'Deshacer', title: 'Deshacer (Ctrl+Z)',
+    icon: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+    run: () => { if (ensureEditor()) { undo(editorView); editorView.focus(); } } },
+  { id: 'rehacer', label: 'Rehacer', title: 'Rehacer (Ctrl+Y)',
+    icon: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+    run: () => { if (ensureEditor()) { redo(editorView); editorView.focus(); } } },
+  'sep',
+  { id: 'negrita', label: 'Negrita', title: 'Negrita \\textbf (Ctrl+B)', tool: 'negrita' },
+  { id: 'cursiva', label: 'Cursiva', title: 'Cursiva \\textit (Ctrl+I)', tool: 'cursiva' },
+  { id: 'subrayado', label: 'Subrayar', title: 'Subrayado \\underline (Ctrl+U)',
+    icon: '<path d="M6 4v7a6 6 0 0 0 12 0V4M5 21h14"/>',
+    run: () => wrapSelection('\\underline{', '}') },
+  'sep',
+  { id: 'seccion', label: 'Sección', title: 'Insertar \\section', tool: 'seccion' },
+  { id: 'subseccion', label: 'Subsección', title: 'Insertar \\subsection', tool: 'subseccion' },
+  { id: 'lista', label: 'Lista', title: 'Lista con viñetas', tool: 'lista' },
+  { id: 'numerada', label: 'Numerada', title: 'Lista numerada', tool: 'numerada' },
+  'sep',
+  { id: 'ecuaciones', label: 'Ecuación', title: 'Editor visual de ecuaciones', tool: 'ecuaciones' },
+  { id: 'fraccion', label: 'Fracción', title: 'Insertar fracción', tool: 'fraccion' },
+  { id: 'figura', label: 'Figura', title: 'Insertar figura del proyecto', tool: 'figura' },
+  { id: 'tabla', label: 'Tabla', title: 'Insertar tabla', tool: 'tabla' },
+  { id: 'cita', label: 'Cita', title: 'Insertar \\cite', tool: 'cita' },
+  { id: 'ref', label: 'Ref', title: 'Insertar \\ref', tool: 'ref' },
+  { id: 'enlace', label: 'Enlace', title: 'Insertar enlace \\href', tool: 'enlace' },
+  { id: 'nota', label: 'Nota', title: 'Nota al pie', tool: 'nota' },
+  'sep',
+  { id: 'comentar', label: 'Comentar', title: 'Comentar / descomentar (Ctrl+/)',
+    icon: '<path d="M19 5 5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>',
+    run: () => { if (ensureEditor()) { toggleComment(editorView); editorView.focus(); } } },
+  { id: 'buscar', label: 'Buscar', title: 'Buscar y reemplazar (Ctrl+F)',
+    icon: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    run: () => { if (ensureEditor()) { openSearchPanel(editorView); editorView.focus(); } } },
+  { id: 'compilar', label: 'Compilar', title: 'Compilar el PDF (Ctrl+Enter)', compile: true,
+    icon: '<path d="M7 4.5v15l13-7.5z"/>',
+    run: () => compile() },
+];
+function buildQuickBar() {
+  const bar = $('quickBar');
+  if (!bar) return;
+  bar.innerHTML = '';
+  for (const action of QUICK_ACTIONS) {
+    if (action === 'sep') {
+      const sep = document.createElement('span');
+      sep.className = 'qb-sep';
+      bar.appendChild(sep);
+      continue;
+    }
+    const tool = action.tool ? INSERT_TOOLS.find(t => t.id === action.tool) : null;
+    const btn = document.createElement('button');
+    btn.dataset.quick = action.id;
+    btn.title = action.title || action.label;
+    btn.setAttribute('aria-label', action.title || action.label);
+    if (action.compile) btn.className = 'qb-compile';
+    btn.innerHTML = `<svg viewBox="0 0 24 24">${action.icon || tool?.icon || ''}</svg><span>${escapeHtml(action.label)}</span>`;
+    btn.addEventListener('click', () => (action.run || tool?.run)?.());
+    bar.appendChild(btn);
+  }
+}
+function updateQuickBarState(edState) {
+  const bar = $('quickBar');
+  if (!bar || !edState) return;
+  const pos = edState.selection.main.head;
+  const before = edState.sliceDoc(Math.max(0, pos - 240), pos);
+  const active = {
+    negrita: /\\textbf\{[^}]*$/.test(before),
+    cursiva: /\\textit\{[^}]*$/.test(before),
+    subrayado: /\\underline\{[^}]*$/.test(before),
+  };
+  for (const [id, on] of Object.entries(active)) {
+    bar.querySelector(`[data-quick="${id}"]`)?.classList.toggle('active', on);
+  }
+}
+
+// ---------- Editor visual de ecuaciones (KaTeX local) ----------
+const EQ_TEMPLATES = [
+  ['Fracción', '\\frac{§a§}{b}', '\\frac{a}{b}'],
+  ['Raíz', '\\sqrt{§x§}', '\\sqrt{x}'],
+  ['Raíz n', '\\sqrt[n]{§x§}', '\\sqrt[n]{x}'],
+  ['Potencia', 'x^{§2§}', 'x^{2}'],
+  ['Subíndice', 'x_{§i§}', 'x_{i}'],
+  ['Integral', '\\int_{§a§}^{b} f(x)\\,dx', '\\int_a^b f(x)\\,dx'],
+  ['Integral indef.', '\\int §f(x)§\\,dx', '\\int f(x)\\,dx'],
+  ['Sumatoria', '\\sum_{i=1}^{§n§} a_i', '\\sum_{i=1}^{n} a_i'],
+  ['Productoria', '\\prod_{i=1}^{§n§} a_i', '\\prod_{i=1}^{n} a_i'],
+  ['Límite', '\\lim_{x \\to §0§} f(x)', '\\lim_{x\\to0} f(x)'],
+  ['Derivada', '\\frac{d}{dx} §f(x)§', '\\frac{d}{dx} f(x)'],
+  ['Parcial', '\\frac{\\partial f}{\\partial §x§}', '\\frac{\\partial f}{\\partial x}'],
+  ['Binomio', '\\binom{§n§}{k}', '\\binom{n}{k}'],
+  ['Vector', '\\vec{§v§}', '\\vec{v}'],
+  ['Sombrero', '\\hat{§x§}', '\\hat{x}'],
+  ['Barra', '\\bar{§x§}', '\\bar{x}'],
+  ['seno', '\\sin(§x§)', '\\sin(x)'],
+  ['coseno', '\\cos(§x§)', '\\cos(x)'],
+  ['log', '\\log_{§10§}(x)', '\\log_{10}(x)'],
+  ['ln', '\\ln(§x§)', '\\ln(x)'],
+];
+const EQ_HISTORY_KEY = 'latexlocal.equations';
+const eqHistory = () => {
+  try { return JSON.parse(localStorage.getItem(EQ_HISTORY_KEY)) || []; }
+  catch { return []; }
+};
+function pushEqHistory(latex) {
+  const clean = latex.trim();
+  if (!clean) return;
+  const list = [clean, ...eqHistory().filter(x => x !== clean)].slice(0, 12);
+  try { localStorage.setItem(EQ_HISTORY_KEY, JSON.stringify(list)); } catch {}
+}
+// Busca la ecuación que contiene el cursor/selección en el editor.
+function findEquationAtCursor() {
+  const f = state.files.get(state.activePath);
+  if (!editorView || !f || f.kind !== 'text') return null;
+  const doc = editorView.state.doc.toString();
+  const sel = editorView.state.selection.main;
+  const patterns = [
+    { re: /\$\$([\s\S]*?)\$\$/g, mode: 'display' },
+    { re: /\\\[([\s\S]*?)\\\]/g, mode: 'display' },
+    { re: /\\begin\{(equation\*?|align\*?|gather\*?|multline\*?)\}([\s\S]*?)\\end\{\1\}/g, mode: 'equation' },
+    { re: /\$([^$\n]+?)\$/g, mode: 'inline' },
+  ];
+  for (const { re, mode } of patterns) {
+    let m;
+    while ((m = re.exec(doc)) !== null) {
+      const from = m.index, to = m.index + m[0].length;
+      if (sel.from >= from && sel.to <= to) {
+        const inner = (mode === 'equation' ? m[2] : m[1]) || '';
+        const label = inner.match(/\\label\{[^}]*\}/)?.[0] || '';
+        const latex = inner.replace(/\\label\{[^}]*\}/g, '').trim();
+        if (latex) return { from, to, latex, mode, label };
+      }
+    }
+  }
+  return null;
+}
+function wrapEquation(latex, mode, label = '') {
+  const clean = latex.trim();
+  if (mode === 'inline') return `$${clean}$`;
+  if (mode === 'display') return `\\[\n  ${clean}\n\\]`;
+  return `\\begin{equation}\n  ${clean}${label ? '\n  ' + label : ''}\n\\end{equation}`;
+}
+function openEquationEditor() {
+  if (!ensureEditor()) return;
+  const existing = findEquationAtCursor();
+  let mode = existing?.mode || 'display';
+  openSheet(existing ? 'Editar ecuación' : 'Editor de ecuaciones', body => {
+    const note = document.createElement('p');
+    note.className = 'sheet-note';
+    note.textContent = existing
+      ? 'Ecuación detectada en el documento: al aplicar se reemplaza en su sitio.'
+      : 'Arma la ecuación con las plantillas o pega tu LaTeX; se ve tal como quedará en el PDF.';
+    body.appendChild(note);
+
+    const preview = document.createElement('div');
+    preview.className = 'eq-preview';
+    preview.id = 'eqPreview';
+    body.appendChild(preview);
+
+    const label = document.createElement('label');
+    label.textContent = 'LaTeX de la ecuación (editable, pega o escribe aquí)';
+    const textarea = document.createElement('textarea');
+    textarea.id = 'eqLatex';
+    textarea.spellcheck = false;
+    textarea.value = existing?.latex || '\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}';
+    label.appendChild(textarea);
+    body.appendChild(label);
+
+    const renderPreview = () => {
+      const latex = textarea.value.trim();
+      preview.classList.remove('eq-error');
+      if (!latex) { preview.textContent = 'Escribe o inserta una ecuación…'; return false; }
+      // align/cases se previsualizan como aligned/cases de KaTeX
+      const forKatex = /&|\\\\/.test(latex) && !/\\begin\{(cases|matrix|pmatrix|bmatrix|vmatrix|aligned|array)\}/.test(latex)
+        ? `\\begin{aligned}${latex}\\end{aligned}` : latex;
+      try {
+        katex.render(forKatex, preview, { displayMode: mode !== 'inline', throwOnError: true });
+        return true;
+      } catch (err) {
+        preview.classList.add('eq-error');
+        preview.textContent = '⚠ ' + String(err.message || err).replace(/^KaTeX parse error:\s*/, '');
+        return false;
+      }
+    };
+    const insertAtCursor = text => {
+      const selMatch = text.match(/§([^§]*)§/);
+      let insert = text, select = null;
+      if (selMatch) {
+        const start = text.indexOf('§');
+        insert = text.replace(/§([^§]*)§/, '$1');
+        select = [start, start + selMatch[1].length];
+      }
+      const from = textarea.selectionStart ?? textarea.value.length;
+      const to = textarea.selectionEnd ?? from;
+      textarea.setRangeText(insert, from, to, 'end');
+      if (select) textarea.setSelectionRange(from + select[0], from + select[1]);
+      textarea.focus();
+      renderPreview();
+    };
+
+    const tplTitle = document.createElement('h4');
+    tplTitle.className = 'side-subtitle';
+    tplTitle.textContent = 'Plantillas (toca para insertar)';
+    body.appendChild(tplTitle);
+    const tplRow = document.createElement('div');
+    tplRow.className = 'eq-templates';
+    for (const [name, insert, sample] of EQ_TEMPLATES) {
+      const btn = document.createElement('button');
+      btn.title = `${name}: ${insert.replace(/§/g, '')}`;
+      btn.dataset.eqTemplate = name;
+      try { btn.innerHTML = katex.renderToString(sample, { throwOnError: true }); }
+      catch { btn.textContent = name; }
+      btn.addEventListener('click', () => insertAtCursor(insert));
+      tplRow.appendChild(btn);
+    }
+    body.appendChild(tplRow);
+
+    const matrixCtl = document.createElement('div');
+    matrixCtl.className = 'eq-matrix-ctl';
+    matrixCtl.innerHTML = '<span>Matriz / sistema:</span>';
+    const rowsSel = document.createElement('select');
+    const colsSel = document.createElement('select');
+    for (let i = 2; i <= 5; i++) {
+      rowsSel.add(new Option(`${i} filas`, i));
+      colsSel.add(new Option(`${i} columnas`, i));
+    }
+    rowsSel.value = '2'; colsSel.value = '2';
+    const matrixBtn = document.createElement('button');
+    matrixBtn.textContent = 'Insertar matriz';
+    matrixBtn.className = 'wide-btn';
+    matrixBtn.style.width = 'auto';
+    matrixBtn.addEventListener('click', () => {
+      const r = Number(rowsSel.value), c = Number(colsSel.value);
+      const rows = Array.from({ length: r }, (_, i) =>
+        '  ' + Array.from({ length: c }, (_, j) => `a_{${i + 1}${j + 1}}`).join(' & ')
+      ).join(' \\\n');
+      insertAtCursor(`\\begin{pmatrix}\n${rows}\n\\end{pmatrix}`);
+    });
+    const casesBtn = document.createElement('button');
+    casesBtn.textContent = 'Insertar sistema (cases)';
+    casesBtn.className = 'wide-btn';
+    casesBtn.style.width = 'auto';
+    casesBtn.addEventListener('click', () => {
+      const r = Number(rowsSel.value);
+      const rows = Array.from({ length: r }, (_, i) =>
+        `  x + y = ${i + 1}, & \\text{si } x ${i === 0 ? '> 0' : '\\leq 0'}`).join(' \\\\\n');
+      insertAtCursor(`\\begin{cases}\n${rows}\n\\end{cases}`);
+    });
+    matrixCtl.append(rowsSel, colsSel, matrixBtn, casesBtn);
+    body.appendChild(matrixCtl);
+
+    const catalogTitle = document.createElement('h4');
+    catalogTitle.className = 'side-subtitle';
+    catalogTitle.textContent =
+      `Catálogo de símbolos (${MATH_CATALOG_COUNT}): griego, integrales, sumas, física…`;
+    body.appendChild(catalogTitle);
+    const catalogNote = document.createElement('p');
+    catalogNote.className = 'sheet-note';
+    catalogNote.textContent =
+      'Las mayúsculas griegas que coinciden con latinas (Alpha = A, Beta = B, ' +
+      'Epsilon = E…) se escriben con la letra latina en LaTeX.';
+    body.appendChild(catalogNote);
+    const catalogSearch = document.createElement('input');
+    catalogSearch.type = 'search';
+    catalogSearch.className = 'eq-catalog-search';
+    catalogSearch.id = 'eqCatalogSearch';
+    catalogSearch.placeholder = 'Buscar: integral, alpha, suma, hbar, mathbb…';
+    catalogSearch.autocomplete = 'off';
+    body.appendChild(catalogSearch);
+    const catalogHost = document.createElement('div');
+    catalogHost.className = 'catalog-scroll';
+    catalogHost.id = 'eqCatalog';
+    body.appendChild(catalogHost);
+    const paintCatalog = () => renderMathCatalog(catalogHost, code =>
+      insertAtCursor(code.includes('§') || code.includes('\\begin') ? code
+        : code + (/\\[a-zA-Z]+$/.test(code) ? ' ' : '')),
+      catalogSearch.value, 3);
+    catalogSearch.addEventListener('input', paintCatalog);
+    paintCatalog();
+
+    const modeRow = document.createElement('div');
+    modeRow.className = 'eq-mode';
+    const modes = [
+      ['inline', 'En línea $…$'],
+      ['display', 'Destacada \\[…\\]'],
+      ['equation', 'Numerada (equation)'],
+    ];
+    const paintModes = () => [...modeRow.children].forEach((b, i) =>
+      b.classList.toggle('active', modes[i][0] === mode));
+    for (const [value, text] of modes) {
+      const btn = document.createElement('button');
+      btn.textContent = text;
+      btn.dataset.eqMode = value;
+      btn.addEventListener('click', () => { mode = value; paintModes(); renderPreview(); });
+      modeRow.appendChild(btn);
+    }
+    paintModes();
+    body.appendChild(modeRow);
+
+    const history = eqHistory();
+    if (history.length) {
+      const hTitle = document.createElement('h4');
+      hTitle.className = 'side-subtitle';
+      hTitle.textContent = 'Recientes';
+      body.appendChild(hTitle);
+      const hRow = document.createElement('div');
+      hRow.className = 'eq-history';
+      for (const item of history) {
+        const btn = document.createElement('button');
+        btn.textContent = item;
+        btn.title = 'Cargar esta ecuación';
+        btn.addEventListener('click', () => { textarea.value = item; renderPreview(); textarea.focus(); });
+        hRow.appendChild(btn);
+      }
+      body.appendChild(hRow);
+    }
+
+    textarea.addEventListener('input', renderPreview);
+    renderPreview();
+    setTimeout(() => textarea.focus(), 60);
+
+    sheetActions(body, [
+      { label: 'Pegar LaTeX', action: async () => {
+          try {
+            const text = await navigator.clipboard.readText();
+            if (text) { textarea.value = text.trim(); renderPreview(); }
+            else toast('El portapapeles está vacío', true);
+          } catch { toast('Pega el LaTeX directamente en el campo', true); textarea.focus(); }
+        } },
+      { label: 'Copiar LaTeX', action: async () => {
+          const wrapped = wrapEquation(textarea.value, mode, existing?.label || '');
+          try { await navigator.clipboard.writeText(wrapped); toast('LaTeX copiado'); }
+          catch {
+            textarea.select();
+            document.execCommand?.('copy');
+            toast('LaTeX seleccionado para copiar');
+          }
+        } },
+      { label: 'Cancelar', action: closeSheet },
+      { label: existing ? 'Reemplazar en el documento' : 'Insertar en el documento',
+        primary: true,
+        action: () => {
+          const latex = textarea.value.trim();
+          if (!latex) { toast('La ecuación está vacía', true); return; }
+          if (!renderPreview()) { toast('Corrige la ecuación: KaTeX marca un error', true); return; }
+          const wrapped = wrapEquation(latex, mode, existing?.label || '');
+          pushEqHistory(latex);
+          closeSheet();
+          if (existing) {
+            editorView.dispatch({
+              changes: { from: existing.from, to: existing.to, insert: wrapped },
+              selection: { anchor: existing.from + wrapped.length },
+              scrollIntoView: true,
+            });
+            editorView.focus();
+            toast('Ecuación reemplazada en el documento');
+          } else {
+            const sel = editorView.state.selection.main;
+            editorView.dispatch({
+              changes: { from: sel.from, to: sel.to, insert: wrapped },
+              selection: { anchor: sel.from + wrapped.length },
+              scrollIntoView: true,
+            });
+            editorView.focus();
+            if (isMobile()) setMobileView('editor');
+            toast('Ecuación insertada en el documento');
+          }
+        } },
+    ]);
+  });
+}
 
 function formatIndent() {
   if (!ensureEditor()) return;
@@ -1948,9 +2506,14 @@ function themeCard(theme) {
   card.title = `Tema ${theme.name} (${theme.type})`;
   card.innerHTML = `
     <div class="theme-preview" style="background:${v.bg};color:${v.text}">
-      <span class="tp-cmd" style="color:${v.cmd}">\\section</span>{<span style="color:${v.string}">Hola</span>}<br>
-      <span style="color:${v.comment}">% comentario</span><br>
-      $x^2$ <span style="color:${v.number}">42</span>
+      <div class="tp-bar" style="background:${v.panel};border-bottom:1px solid ${v.border}">
+        <span class="tp-dot" style="background:${v.red}"></span>
+        <span class="tp-dot" style="background:${v.yellow}"></span>
+        <span class="tp-dot" style="background:${v.green}"></span>
+      </div>
+      <span class="tp-gutter" style="color:${v.muted}">1</span><span class="tp-cmd" style="color:${v.cmd}">\\section</span>{<span style="color:${v.string}">Hola</span>}<br>
+      <span class="tp-gutter" style="color:${v.muted}">2</span><span style="color:${v.comment}">% comentario</span><br>
+      <span class="tp-gutter" style="color:${v.muted}">3</span>$<span style="color:${v.math}">x^2</span>$ <span style="color:${v.number}">42</span> <span style="color:${v.arg}">[spanish]</span>
     </div>
     <div class="theme-swatches">
       <span style="background:${v.accent}"></span><span style="background:${v.cmd}"></span>
@@ -1984,9 +2547,17 @@ function renderThemeList() {
   const host = $('themeList');
   if (!host) return;
   host.innerHTML = '';
+  const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const query = fold(($('themeSearch')?.value || '').trim());
+  const visible = allThemes().filter(th =>
+    !query || fold(th.name).includes(query));
+  if (!visible.length) {
+    host.innerHTML = '<p class="outline-empty">Ningún tema coincide con la búsqueda.</p>';
+    return;
+  }
   const groups = [
-    ['Oscuros', allThemes().filter(th => th.type === 'oscuro')],
-    ['Claros', allThemes().filter(th => th.type === 'claro')],
+    ['Oscuros', visible.filter(th => th.type === 'oscuro')],
+    ['Claros', visible.filter(th => th.type === 'claro')],
   ];
   for (const [label, themes] of groups) {
     if (!themes.length) continue;
@@ -2228,6 +2799,57 @@ function toolButton(tool) {
   btn.addEventListener('click', tool.run);
   return btn;
 }
+
+// Catálogo de símbolos matemáticos/físicos con categorías y buscador.
+// onInsert(latex) decide el destino: campo de ecuación o documento.
+const foldText = s => String(s).toLowerCase().normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '');
+function symbolButton(glyph, code, onInsert) {
+  const btn = document.createElement('button');
+  btn.className = 'symbol-btn';
+  btn.title = code.replace(/§/g, '');
+  btn.dataset.symbol = code;
+  if (glyph.startsWith('\\')) {
+    try { btn.innerHTML = katex.renderToString(glyph, { throwOnError: true }); }
+    catch { btn.textContent = glyph; }
+  } else {
+    btn.textContent = glyph;
+  }
+  btn.addEventListener('click', () => onInsert(code));
+  return btn;
+}
+function renderMathCatalog(host, onInsert, query = '', openFirst = 1) {
+  host.innerHTML = '';
+  const q = foldText(query.trim());
+  let shown = 0;
+  MATH_CATALOG.forEach((group, gi) => {
+    const items = group.items.filter(([glyph, code]) =>
+      !q || foldText(group.name).includes(q) ||
+      foldText(code).includes(q) || glyph.includes(query.trim()));
+    if (!items.length) return;
+    shown += items.length;
+    const details = document.createElement('details');
+    details.className = 'symbol-group';
+    details.dataset.category = group.name;
+    if (q || gi < openFirst) details.open = true;
+    const summary = document.createElement('summary');
+    summary.innerHTML = `<span>${escapeHtml(group.name)}</span><small>${items.length}</small>`;
+    details.appendChild(summary);
+    const row = document.createElement('div');
+    row.className = 'symbol-row';
+    for (const [glyph, code] of items) row.appendChild(symbolButton(glyph, code, onInsert));
+    details.appendChild(row);
+    host.appendChild(details);
+  });
+  if (!shown) {
+    host.innerHTML = '<p class="outline-empty">Ningún símbolo coincide con la búsqueda.</p>';
+  }
+  return shown;
+}
+const insertSymbolInDoc = code =>
+  insertSnippet(code.includes('§') || code.includes('\\begin') ? code
+    : code + (/\\[a-zA-Z]+$/.test(code) ? ' ' : ''));
+
 function buildTools() {
   const insertGrid = $('insertGrid');
   insertGrid.innerHTML = '';
@@ -2237,26 +2859,12 @@ function buildTools() {
   for (const tool of DOC_TOOLS) docGrid.appendChild(toolButton(tool));
 
   const palette = $('symbolPalette');
-  palette.innerHTML = '';
-  for (const group of SYMBOL_GROUPS) {
-    const wrap = document.createElement('div');
-    wrap.className = 'symbol-group';
-    const h = document.createElement('h5');
-    h.textContent = group.name;
-    wrap.appendChild(h);
-    const row = document.createElement('div');
-    row.className = 'symbol-row';
-    for (const [glyph, code] of group.items) {
-      const btn = document.createElement('button');
-      btn.className = 'symbol-btn';
-      btn.textContent = glyph;
-      btn.title = code;
-      btn.dataset.symbol = code;
-      btn.addEventListener('click', () => insertSnippet(code.includes('{}') ? code.replace('{}', '{§x§}') : code));
-      row.appendChild(btn);
-    }
-    wrap.appendChild(row);
-    palette.appendChild(wrap);
+  renderMathCatalog(palette, insertSymbolInDoc, '', 2);
+  const symbolSearch = $('symbolSearch');
+  if (symbolSearch && !symbolSearch.dataset.wired) {
+    symbolSearch.dataset.wired = '1';
+    symbolSearch.addEventListener('input', () =>
+      renderMathCatalog(palette, insertSymbolInDoc, symbolSearch.value, 2));
   }
 
   const tplHost = $('templateList');
@@ -2304,6 +2912,7 @@ document.querySelectorAll('#activitybar [data-view]').forEach(btn => {
 });
 $('refreshOutlineBtn').addEventListener('click', renderOutline);
 $('importThemeBtn').addEventListener('click', () => $('themeFileInput').click());
+$('themeSearch')?.addEventListener('input', renderThemeList);
 $('exportThemeBtn').addEventListener('click', () => exportThemeXml());
 $('customThemeBtn').addEventListener('click', openCustomThemeEditor);
 $('themeFileInput').addEventListener('change', async e => {
@@ -2319,35 +2928,95 @@ $('themeFileInput').addEventListener('change', async e => {
 $('themeSelect').addEventListener('change', e => setThemeById(e.target.value));
 $('defaultEngine').addEventListener('change', e => setEngine(e.target.value));
 
-function makeResizer(el, onDrag) {
+// ---------- Paneles redimensionables (dedo y ratón) ----------
+// Divisores con zona de agarre amplia, límites, tamaños persistentes
+// por dispositivo y doble toque/clic para restablecer el defecto.
+const LAYOUT_KEY = 'latexlocal.layout';
+const layoutSizes = (() => {
+  try { return JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {}; }
+  catch { return {}; }
+})();
+function saveLayoutSizes() {
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layoutSizes)); } catch {}
+}
+function applyLayoutSizes() {
+  if (layoutSizes.splitPct) {
+    $('editorPane').style.flex = `1 1 ${layoutSizes.splitPct}%`;
+    $('pdfPane').style.flex = `1 1 ${100 - layoutSizes.splitPct}%`;
+  }
+  if (layoutSizes.splitPctV) {
+    $('editorPane').style.flex = `1 1 ${layoutSizes.splitPctV}%`;
+    $('pdfPane').style.flex = `1 1 ${100 - layoutSizes.splitPctV}%`;
+  }
+  if (layoutSizes.sidebarW) $('sidebar').style.width = layoutSizes.sidebarW + 'px';
+  if (layoutSizes.logH) $('logPanel').style.height = layoutSizes.logH + 'px';
+}
+function makeResizer(el, onDrag, onReset) {
   el.addEventListener('pointerdown', e => {
     e.preventDefault();
-    el.setPointerCapture(e.pointerId);
+    try { el.setPointerCapture(e.pointerId); } catch {}
+    el.classList.add('dragging');
     const move = ev => onDrag(ev);
     const up = () => {
+      el.classList.remove('dragging');
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      saveLayoutSizes();
       if (editorView) editorView.requestMeasure();
       if (pdfViewer.doc && pdfViewer.fitWidth) pdfViewer.render();
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  });
+  el.addEventListener('dblclick', () => {
+    onReset();
+    saveLayoutSizes();
+    if (editorView) editorView.requestMeasure();
+    if (pdfViewer.doc && pdfViewer.fitWidth) pdfViewer.render();
+    toast('Tamaño del panel restablecido');
   });
 }
+const splitIsVertical = () =>
+  matchMedia('(orientation: portrait) and (min-width: 700px) and (max-width: 1023px)').matches;
 makeResizer($('splitResizer'), e => {
   const area = $('splitArea').getBoundingClientRect();
-  const pct = Math.min(78, Math.max(22, ((e.clientX - area.left) / area.width) * 100));
-  $('editorPane').style.flex = `1 1 ${pct}%`;
-  $('pdfPane').style.flex = `1 1 ${100 - pct}%`;
+  if (splitIsVertical()) {
+    const pct = Math.min(78, Math.max(22, ((e.clientY - area.top) / area.height) * 100));
+    layoutSizes.splitPctV = Math.round(pct * 10) / 10;
+    $('editorPane').style.flex = `1 1 ${pct}%`;
+    $('pdfPane').style.flex = `1 1 ${100 - pct}%`;
+  } else {
+    const pct = Math.min(78, Math.max(22, ((e.clientX - area.left) / area.width) * 100));
+    layoutSizes.splitPct = Math.round(pct * 10) / 10;
+    $('editorPane').style.flex = `1 1 ${pct}%`;
+    $('pdfPane').style.flex = `1 1 ${100 - pct}%`;
+  }
+}, () => {
+  delete layoutSizes.splitPct;
+  delete layoutSizes.splitPctV;
+  $('editorPane').style.flex = '';
+  $('pdfPane').style.flex = '';
 });
 makeResizer($('sidebarResizer'), e => {
-  const w = Math.min(420, Math.max(170, e.clientX - 52));
+  const activityW = $('activitybar').getBoundingClientRect().width || 52;
+  const w = Math.min(460, Math.max(170, e.clientX - activityW));
+  layoutSizes.sidebarW = Math.round(w);
   $('sidebar').style.width = w + 'px';
+}, () => {
+  delete layoutSizes.sidebarW;
+  $('sidebar').style.width = '';
 });
 makeResizer($('logResizer'), e => {
   const h = Math.min(innerHeight * 0.65, Math.max(110, innerHeight - 26 - e.clientY));
+  layoutSizes.logH = Math.round(h);
   $('logPanel').style.height = h + 'px';
+}, () => {
+  delete layoutSizes.logH;
+  $('logPanel').style.height = '';
 });
+applyLayoutSizes();
 
 function applyEditorSettings() {
   if (!editorView) return;
@@ -2563,7 +3232,9 @@ document.querySelector('.brand').addEventListener('click', goHome);
   $('tabSize').value = String(state.tabSize);
   $('defaultEngine').value = state.engine;
   setLayout('split');
+  applyLayoutSizes();
   buildTools();
+  buildQuickBar();
   renderThemeList();
   syncThemeSelect();
   renderOutline();
@@ -2582,6 +3253,7 @@ document.querySelector('.brand').addEventListener('click', goHome);
     setThemeById, applyTheme, importThemeXml, exportThemeXml, openCustomThemeEditor,
     insertSnippet, makeTable, makeMatrix, applyTemplate, openPalette, closePalette,
     renderOutline, documentStats, formatIndent, gotoLine,
+    openEquationEditor, buildQuickBar,
     goHome, enterEditor, openProject, createFromTemplate, newBlankProject,
     duplicateProject, renameProject, deleteProject, exportProjectZip,
     refreshProjects, renderHome, saveProject,
@@ -2591,8 +3263,13 @@ document.querySelector('.brand').addEventListener('click', goHome);
     get themes() { return allThemes().map(th => ({ id: th.id, name: th.name, type: th.type, custom: !!th.custom })); },
     get currentThemeId() { return currentTheme.id; },
     get templates() { return TEMPLATES.map(t => t.id); },
+    get mathCatalogCount() { return MATH_CATALOG_COUNT; },
     get lastPdfBytes() { return lastPdf ? lastPdf.length : 0; },
     get pdfPages() { return pdfViewer.pageCount; },
+    get pdfScale() { return pdfViewer.scale; },
+    get pdfFitWidth() { return pdfViewer.fitWidth; },
+    pdfViewer,
+    get editorView() { return editorView; },
     get files() { return [...state.files.keys()]; },
     get activePath() { return state.activePath; },
     state,

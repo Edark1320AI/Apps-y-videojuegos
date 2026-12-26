@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Everforest Dark" tipo="oscuro">
+  <color nombre="fondo">#2d353b</color>
+  <color nombre="panel">#272e33</color>
+  <color nombre="barra">#232a2e</color>
+  <color nombre="borde">#475257</color>
+  <color nombre="texto">#d3c6aa</color>
+  <color nombre="texto-fuerte">#ede6d6</color>
+  <color nombre="tenue">#8c9990</color>
+  <color nombre="acento">#a7c080</color>
+  <color nombre="seleccion">#3d484d</color>
+  <color nombre="comando">#e67e80</color>
+  <color nombre="cadena">#a7c080</color>
+  <color nombre="numero">#e69875</color>
+  <color nombre="comentario">#8c9990</color>
+  <color nombre="verde">#a7c080</color>
+  <color nombre="rojo">#e67e80</color>
+  <color nombre="amarillo">#dbbc7f</color>
+  <color nombre="cian">#83c092</color>
+  <color nombre="morado">#d699b6</color>
+  <color nombre="naranja">#e69875</color>
+</tema>

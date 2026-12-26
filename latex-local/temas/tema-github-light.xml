@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="GitHub Light" tipo="claro">
+  <color nombre="fondo">#ffffff</color>
+  <color nombre="panel">#e7e9eb</color>
+  <color nombre="barra">#eaeef2</color>
+  <color nombre="borde">#cad0d7</color>
+  <color nombre="texto">#1f2328</color>
+  <color nombre="texto-fuerte">#010409</color>
+  <color nombre="tenue">#656d76</color>
+  <color nombre="acento">#0969da</color>
+  <color nombre="seleccion">#7eb5ee</color>
+  <color nombre="comando">#cf222e</color>
+  <color nombre="cadena">#0a3069</color>
+  <color nombre="numero">#0550ae</color>
+  <color nombre="comentario">#6a737d</color>
+  <color nombre="verde">#1a7f37</color>
+  <color nombre="rojo">#cf222e</color>
+  <color nombre="amarillo">#9a6700</color>
+  <color nombre="cian">#0550ae</color>
+  <color nombre="morado">#8250df</color>
+  <color nombre="naranja">#bc4c00</color>
+</tema>

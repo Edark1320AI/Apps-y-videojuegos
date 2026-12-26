@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Rosé Pine" tipo="oscuro">
+  <color nombre="fondo">#191724</color>
+  <color nombre="panel">#1f1d2e</color>
+  <color nombre="barra">#0e0d14</color>
+  <color nombre="borde">#3a384c</color>
+  <color nombre="texto">#e0def4</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#7c7992</color>
+  <color nombre="acento">#c4a7e7</color>
+  <color nombre="seleccion">#6d5e88</color>
+  <color nombre="comando">#ebbcba</color>
+  <color nombre="cadena">#f6c177</color>
+  <color nombre="numero">#eb6f92</color>
+  <color nombre="comentario">#7c7992</color>
+  <color nombre="verde">#9ccfd8</color>
+  <color nombre="rojo">#eb6f92</color>
+  <color nombre="amarillo">#f6c177</color>
+  <color nombre="cian">#9ccfd8</color>
+  <color nombre="morado">#c4a7e7</color>
+  <color nombre="naranja">#f6c177</color>
+</tema>

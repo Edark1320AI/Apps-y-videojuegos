@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Kanagawa" tipo="oscuro">
+  <color nombre="fondo">#1f1f28</color>
+  <color nombre="panel">#16161d</color>
+  <color nombre="barra">#121218</color>
+  <color nombre="borde">#3e3e4d</color>
+  <color nombre="texto">#dcd7ba</color>
+  <color nombre="texto-fuerte">#f2ecbc</color>
+  <color nombre="tenue">#82827a</color>
+  <color nombre="acento">#7e9cd8</color>
+  <color nombre="seleccion">#2d4f67</color>
+  <color nombre="comando">#957fb8</color>
+  <color nombre="cadena">#98bb6c</color>
+  <color nombre="numero">#ffa066</color>
+  <color nombre="comentario">#82827a</color>
+  <color nombre="verde">#98bb6c</color>
+  <color nombre="rojo">#ff5d62</color>
+  <color nombre="amarillo">#e6c384</color>
+  <color nombre="cian">#7aa89f</color>
+  <color nombre="morado">#957fb8</color>
+  <color nombre="naranja">#ffa066</color>
+</tema>

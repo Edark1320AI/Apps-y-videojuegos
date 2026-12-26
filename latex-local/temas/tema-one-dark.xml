@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="One Dark" tipo="oscuro">
+  <color nombre="fondo">#282c34</color>
+  <color nombre="panel">#21252b</color>
+  <color nombre="barra">#1b1e24</color>
+  <color nombre="borde">#434956</color>
+  <color nombre="texto">#b1b8c4</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#888d97</color>
+  <color nombre="acento">#61afef</color>
+  <color nombre="seleccion">#3e4451</color>
+  <color nombre="comando">#c678dd</color>
+  <color nombre="cadena">#98c379</color>
+  <color nombre="numero">#d19a66</color>
+  <color nombre="comentario">#888d97</color>
+  <color nombre="verde">#98c379</color>
+  <color nombre="rojo">#e06c75</color>
+  <color nombre="amarillo">#e5c07b</color>
+  <color nombre="cian">#56b6c2</color>
+  <color nombre="morado">#c678dd</color>
+  <color nombre="naranja">#d19a66</color>
+</tema>

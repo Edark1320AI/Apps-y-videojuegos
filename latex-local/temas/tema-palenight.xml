@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Palenight" tipo="oscuro">
+  <color nombre="fondo">#292d3e</color>
+  <color nombre="panel">#1b1e2b</color>
+  <color nombre="barra">#171a26</color>
+  <color nombre="borde">#454a61</color>
+  <color nombre="texto">#b3b9d5</color>
+  <color nombre="texto-fuerte">#e8eaf6</color>
+  <color nombre="tenue">#888eac</color>
+  <color nombre="acento">#82aaff</color>
+  <color nombre="seleccion">#576d9f</color>
+  <color nombre="comando">#c792ea</color>
+  <color nombre="cadena">#c3e88d</color>
+  <color nombre="numero">#f78c6c</color>
+  <color nombre="comentario">#888eac</color>
+  <color nombre="verde">#c3e88d</color>
+  <color nombre="rojo">#f07178</color>
+  <color nombre="amarillo">#ffcb6b</color>
+  <color nombre="cian">#89ddff</color>
+  <color nombre="morado">#c792ea</color>
+  <color nombre="naranja">#f78c6c</color>
+</tema>
