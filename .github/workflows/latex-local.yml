@@ -1,0 +1,81 @@
+name: LaTeX Local APK
+on:
+  push:
+    branches: [main, v0.6]
+    paths: ['latex-local/**', '.github/workflows/latex-local.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: latex-local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Motor TeX (se reutiliza el de la release v0.5)
+        run: |
+          curl -sSL --fail -o /tmp/v05.apk "https://github.com/${{ github.repository }}/releases/download/latex-local-v0.5/latex-local-v0.5.apk"
+          echo "dcb4b3941c1d4138bf30ae7ec8d29e5ecfdf0c822c6a4905fb31aa8a6f463444  /tmp/v05.apk" | sha256sum -c
+          unzip -q /tmp/v05.apk 'assets/core/busytex/*' -d /tmp/v05
+          mkdir -p engine-test/public/core
+          mv /tmp/v05/assets/core/busytex engine-test/public/core/
+
+      - name: Interfaz web
+        working-directory: latex-local/web-src
+        run: npm install --no-audit --no-fund
+
+      - name: Llave de firma
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/firma.keystore"
+            echo "KEYSTORE=$RUNNER_TEMP/firma.keystore" >> "$GITHUB_ENV"
+            echo "FIRMA=Firmada con tu llave fija." >> "$GITHUB_ENV"
+          else
+            echo "FIRMA=Firma temporal: la siguiente versión pedirá desinstalar esta." >> "$GITHUB_ENV"
+          fi
+
+      - name: Compilar APK
+        run: bash build.sh
+
+      - name: Prueba de arranque en motor antiguo
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix /tmp/pw playwright@1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+          cp tests/arranque-antiguo.mjs /tmp/pw/
+          node /tmp/pw/arranque-antiguo.mjs build/assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latex-local-apk
+          path: latex-local/dist/*.apk
+
+      - name: Publicar release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls dist/*.apk)
+          TAG=$(basename "$APK" .apk)
+          V=${TAG#latex-local-v}
+          (cd .. && git archive --format=zip -o "latex-local/dist/$TAG-fuente.zip" HEAD:latex-local)
+          {
+            cat docs/notas-v$V.md
+            printf '\n%s\n\nSHA-256 del APK: `%s`\n' "$FIRMA" "$(sha256sum "$APK" | cut -d' ' -f1)"
+          } > /tmp/notas.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "dist/$TAG-fuente.zip" --clobber
+            gh release edit "$TAG" --notes-file /tmp/notas.md
+          else
+            gh release create "$TAG" "$APK" "dist/$TAG-fuente.zip" --target "$GITHUB_SHA" \
+              --title "LaTeX Local v$V para Android" --notes-file /tmp/notas.md
+          fi
