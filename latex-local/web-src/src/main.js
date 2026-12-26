@@ -1,4 +1,4 @@
-// LaTeX Local v0.3 — editor tipo VS Code/Overleaf, 20 temas + XML,
+// LaTeX Local v0.4 — pantalla de inicio, múltiples proyectos,
 // herramientas, celular y tablet, compilación 100% local.
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState, Compartment } from '@codemirror/state';
@@ -110,31 +110,56 @@ const state = {
   themeId: 'dracula',
   customThemes: [],
   mobileView: 'editor',
+  projectId: null,
+  templateId: null,
+  templateName: 'Proyecto',
+  projectCreatedAt: null,
+  projectModifiedAt: null,
+  projects: [],
+  view: 'home',
+  initialized: false,
+  pendingImportContext: null,
 };
 const editorStates = new Map(); // path -> EditorState (conserva cursor/undo por archivo)
 
-// ---------- Persistencia ----------
-const LS_KEY = 'latexlocal.v2.project';
+// ---------- Persistencia: múltiples proyectos (IndexedDB) + ajustes ----------
+// Cada proyecto es un registro completo en IndexedDB (texto y binarios,
+// incluidas imágenes). localStorage solo guarda ajustes globales.
+// Migración: el proyecto único de v0.3 (localStorage 'latexlocal.v2.project'
+// + binarios en el store 'binaries') se convierte en un proyecto más,
+// sin perder nada. La clave antigua se conserva como respaldo.
+const LS_KEY = 'latexlocal.v2.project'; // v0.3 (solo lectura, migración)
+const LS_SETTINGS = 'latexlocal.v4.settings';
+const ENGINE_LABELS = { pdflatex: 'pdfLaTeX', xelatex: 'XeLaTeX', lualatex: 'LuaLaTeX' };
+
 function loadSettings() {
   try {
-    const raw = localStorage.getItem(LS_KEY);
+    const raw = localStorage.getItem(LS_SETTINGS);
     if (raw) return JSON.parse(raw);
   } catch {}
-  // Migración desde v0.1
+  // Ajustes heredados del guardado v0.3, si existe.
   try {
-    const main = localStorage.getItem('latexlocal.main');
-    const bib = localStorage.getItem('latexlocal.bib');
-    if (main !== null || bib !== null) {
+    const old = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (old) {
       return {
-        projectName: localStorage.getItem('latexlocal.project') || 'mi-documento',
-        engine: localStorage.getItem('latexlocal.engine') || 'pdflatex',
-        mainPath: 'main.tex',
-        textFiles: { 'main.tex': main ?? TEMPLATE, 'refs.bib': bib ?? BIB_TEMPLATE },
-        binaryPaths: [], openTabs: ['main.tex', 'refs.bib'], activePath: 'main.tex',
+        themeId: old.themeId || 'dracula',
+        customThemes: Array.isArray(old.customThemes) ? old.customThemes : [],
+        fontSize: old.fontSize || 14, wordWrap: !!old.wordWrap,
+        tabSize: old.tabSize || 2, lastProjectId: null, initialized: false,
       };
     }
   } catch {}
-  return null;
+  return { themeId: 'dracula', customThemes: [], fontSize: 14, wordWrap: false,
+    tabSize: 2, lastProjectId: null, initialized: false };
+}
+function saveSettings() {
+  try {
+    localStorage.setItem(LS_SETTINGS, JSON.stringify({
+      themeId: state.themeId, customThemes: state.customThemes,
+      fontSize: state.fontSize, wordWrap: state.wordWrap, tabSize: state.tabSize,
+      lastProjectId: state.projectId, initialized: state.initialized,
+    }));
+  } catch {}
 }
 
 const idb = {
@@ -142,45 +167,77 @@ const idb = {
   open() {
     if (this.db) return Promise.resolve(this.db);
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('latexlocal', 1);
-      req.onupgradeneeded = () => req.result.createObjectStore('binaries');
+      const req = indexedDB.open('latexlocal', 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('binaries')) db.createObjectStore('binaries');
+        if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' });
+      };
       req.onsuccess = () => { this.db = req.result; resolve(this.db); };
       req.onerror = () => reject(req.error);
     });
   },
-  async put(path, data) {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('binaries', 'readwrite');
-      tx.objectStore('binaries').put(data, path);
-      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
-    });
+  tx(store, mode, run) {
+    return this.open().then(db => new Promise((resolve, reject) => {
+      const t = db.transaction(store, mode);
+      const req = run(t.objectStore(store));
+      t.oncomplete = () => resolve(req ? req.result : undefined);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    }));
   },
-  async get(path) {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const req = db.transaction('binaries').objectStore('binaries').get(path);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
-  },
-  async del(path) {
-    const db = await this.open();
-    return new Promise(resolve => {
-      const tx = db.transaction('binaries', 'readwrite');
-      tx.objectStore('binaries').delete(path);
-      tx.oncomplete = resolve; tx.onerror = resolve;
-    });
-  },
-  async clear() {
-    const db = await this.open();
-    return new Promise(resolve => {
-      const tx = db.transaction('binaries', 'readwrite');
-      tx.objectStore('binaries').clear();
-      tx.oncomplete = resolve; tx.onerror = resolve;
-    });
-  },
+  putProject(rec) { return this.tx('projects', 'readwrite', s => s.put(rec)); },
+  getProject(id) { return this.tx('projects', 'readonly', s => s.get(id)); },
+  allProjects() { return this.tx('projects', 'readonly', s => s.getAll()); },
+  delProject(id) { return this.tx('projects', 'readwrite', s => s.delete(id)); },
+  legacyGet(path) { return this.tx('binaries', 'readonly', s => s.get(path)); },
 };
+
+const newId = () => 'p-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+let pendingTouch = false;
+function markModified() { pendingTouch = true; scheduleSave(); }
+
+function syncEditorText() {
+  if (editorView && state.activePath && state.files.get(state.activePath)?.kind === 'text') {
+    state.files.get(state.activePath).text = editorView.state.doc.toString();
+  }
+}
+function serializeCurrentProject() {
+  syncEditorText();
+  const files = {};
+  for (const f of state.files.values()) {
+    files[f.path] = f.kind === 'text'
+      ? { kind: 'text', text: f.text }
+      : { kind: 'binary', data: f.data };
+  }
+  return {
+    id: state.projectId, name: state.projectName,
+    templateId: state.templateId, templateName: state.templateName,
+    engine: state.engine, mainPath: state.mainPath,
+    openTabs: state.openTabs, activePath: state.activePath,
+    createdAt: state.projectCreatedAt || Date.now(),
+    modifiedAt: state.projectModifiedAt || Date.now(),
+    files,
+  };
+}
+function projectMeta(rec) {
+  const paths = Object.keys(rec.files || {});
+  let size = 0;
+  for (const f of Object.values(rec.files || {})) {
+    size += f.kind === 'text' ? (f.text || '').length : (f.data ? f.data.length : 0);
+  }
+  return {
+    id: rec.id, name: rec.name, templateId: rec.templateId || null,
+    templateName: rec.templateName || 'Proyecto', engine: rec.engine || 'pdflatex',
+    mainPath: rec.mainPath, createdAt: rec.createdAt, modifiedAt: rec.modifiedAt,
+    fileCount: paths.length, size,
+  };
+}
+async function refreshProjects() {
+  const all = await idb.allProjects().catch(() => []);
+  state.projects = all.map(projectMeta).sort((a, b) => b.modifiedAt - a.modifiedAt);
+  return state.projects;
+}
 
 let saveTimer = null;
 function scheduleSave() {
@@ -188,55 +245,77 @@ function scheduleSave() {
   saveTimer = setTimeout(saveProject, 700);
 }
 async function saveProject() {
-  const textFiles = {}, binaryPaths = [];
-  for (const f of state.files.values()) {
-    if (f.kind === 'text') textFiles[f.path] = f.text;
-    else binaryPaths.push(f.path);
+  saveSettings();
+  if (!state.projectId) return;
+  if (pendingTouch) {
+    state.projectModifiedAt = Date.now();
+    pendingTouch = false;
   }
   try {
-    localStorage.setItem(LS_KEY, JSON.stringify({
-      projectName: state.projectName, engine: state.engine, mainPath: state.mainPath,
-      fontSize: state.fontSize, wordWrap: state.wordWrap, tabSize: state.tabSize,
-      themeId: state.themeId, customThemes: state.customThemes,
-      textFiles, binaryPaths, openTabs: state.openTabs, activePath: state.activePath,
-    }));
+    await idb.putProject(serializeCurrentProject());
+    for (const f of state.files.values()) f.dirty = false;
+    const meta = state.projects.find(p => p.id === state.projectId);
+    if (meta) {
+      Object.assign(meta, projectMeta(serializeCurrentProject()));
+      state.projects.sort((a, b) => b.modifiedAt - a.modifiedAt);
+    }
   } catch (e) {
     toast('No se pudo autoguardar (almacenamiento lleno). Exporta el proyecto como .zip.', true);
-  }
-  for (const f of state.files.values()) {
-    if (f.kind === 'binary' && f.dirty) {
-      try { await idb.put(f.path, f.data); } catch {}
-    }
-    f.dirty = false;
   }
   renderTabs();
 }
 
-async function restoreProject() {
-  const saved = loadSettings();
-  if (!saved) {
-    state.files.set('main.tex', { path: 'main.tex', kind: 'text', text: TEMPLATE, dirty: false });
-    state.files.set('refs.bib', { path: 'refs.bib', kind: 'text', text: BIB_TEMPLATE, dirty: false });
-    state.openTabs = ['main.tex', 'refs.bib'];
-    state.activePath = 'main.tex';
-    return;
+function uniqueProjectName(base) {
+  const names = new Set(state.projects.map(p => p.name.toLowerCase()));
+  if (!names.has(base.toLowerCase())) return base;
+  let i = 2;
+  while (names.has(`${base} ${i}`.toLowerCase())) i++;
+  return `${base} ${i}`;
+}
+async function createProjectRecord({ name, templateId = null, templateName = 'Proyecto',
+  files, mainPath = 'main.tex', engine = 'pdflatex' }) {
+  const now = Date.now();
+  const rec = {
+    id: newId(), name: uniqueProjectName(name), templateId, templateName,
+    engine, mainPath,
+    openTabs: Object.keys(files).filter(p => /\.(tex|bib)$/.test(p)).slice(0, 6),
+    activePath: mainPath, createdAt: now, modifiedAt: now, files,
+  };
+  if (!rec.openTabs.includes(mainPath)) rec.openTabs.unshift(mainPath);
+  await idb.putProject(rec);
+  await refreshProjects();
+  return rec;
+}
+function filesMapToRecord(filesMap) {
+  const files = {};
+  for (const f of filesMap.values()) {
+    files[f.path] = f.kind === 'text' ? { kind: 'text', text: f.text } : { kind: 'binary', data: f.data };
   }
-  state.projectName = saved.projectName || state.projectName;
-  state.engine = saved.engine || state.engine;
-  state.mainPath = saved.mainPath || 'main.tex';
-  state.fontSize = saved.fontSize || 14;
-  state.wordWrap = !!saved.wordWrap;
-  state.tabSize = saved.tabSize || 2;
-  state.themeId = saved.themeId || 'dracula';
-  state.customThemes = Array.isArray(saved.customThemes) ? saved.customThemes : [];
-  for (const [path, text] of Object.entries(saved.textFiles || {})) {
-    state.files.set(path, { path, kind: 'text', text, dirty: false });
-  }
-  for (const path of saved.binaryPaths || []) {
-    try {
-      const data = await idb.get(path);
-      if (data) state.files.set(path, { path, kind: 'binary', data: new Uint8Array(data), dirty: false });
-    } catch {}
+  return files;
+}
+function resetPdfUi() {
+  lastPdf = null;
+  if (pdfViewer.doc) { try { pdfViewer.doc.destroy?.(); } catch {} pdfViewer.doc = null; }
+  pdfViewer.pageCount = 0;
+  $('pdfPages').innerHTML = '';
+  $('pdfEmpty').style.display = '';
+  $('pdfPageInfo').textContent = 'Sin PDF';
+  for (const id of ['savePdfBtn', 'openPdfBtn', 'sharePdfBtn']) $(id).disabled = true;
+}
+function loadProjectRecord(rec) {
+  state.projectId = rec.id;
+  state.projectName = rec.name;
+  state.templateId = rec.templateId || null;
+  state.templateName = rec.templateName || 'Proyecto';
+  state.engine = rec.engine || 'pdflatex';
+  state.mainPath = rec.mainPath || 'main.tex';
+  state.projectCreatedAt = rec.createdAt;
+  state.projectModifiedAt = rec.modifiedAt;
+  state.files = new Map();
+  for (const [path, f] of Object.entries(rec.files || {})) {
+    state.files.set(path, f.kind === 'text'
+      ? { path, kind: 'text', text: f.text, dirty: false }
+      : { path, kind: 'binary', data: new Uint8Array(f.data), dirty: false });
   }
   if (!state.files.size) {
     state.files.set('main.tex', { path: 'main.tex', kind: 'text', text: TEMPLATE, dirty: false });
@@ -244,9 +323,202 @@ async function restoreProject() {
   if (!state.files.has(state.mainPath)) {
     state.mainPath = [...state.files.keys()].find(p => p.endsWith('.tex')) || [...state.files.keys()][0];
   }
-  state.openTabs = (saved.openTabs || []).filter(p => state.files.has(p));
+  state.openTabs = (rec.openTabs || []).filter(p => state.files.has(p));
   if (!state.openTabs.length) state.openTabs = [state.mainPath];
-  state.activePath = state.files.has(saved.activePath) ? saved.activePath : state.openTabs[0];
+  state.activePath = null;
+  editorStates.clear();
+  clearThumbCache();
+  pendingTouch = false;
+  $('projectName').value = state.projectName;
+  setEngine(state.engine);
+  resetPdfUi();
+  showInEditor(state.files.has(rec.activePath) ? rec.activePath : state.openTabs[0]);
+  renderTree();
+  renderOutline();
+  renderStats();
+  saveSettings();
+}
+async function openProject(id, { enter = true } = {}) {
+  if (state.projectId && state.projectId !== id) await saveProject();
+  const rec = await idb.getProject(id);
+  if (!rec) { toast('Ese proyecto ya no existe', true); await refreshProjects(); renderHome(); return false; }
+  loadProjectRecord(rec);
+  if (enter) enterEditor();
+  return true;
+}
+async function createFromTemplate(template, { name } = {}) {
+  if (state.projectId) await saveProject();
+  const files = {};
+  for (const [path, text] of Object.entries(template.files)) {
+    files[path] = { kind: 'text', text };
+  }
+  const rec = await createProjectRecord({
+    name: name || template.name, templateId: template.id,
+    templateName: template.name, files, mainPath: 'main.tex',
+    engine: state.engine || 'pdflatex',
+  });
+  loadProjectRecord(rec);
+  enterEditor();
+  toast(`Proyecto «${rec.name}» creado desde la plantilla. Pulsa Compilar.`);
+  return rec;
+}
+async function newBlankProject(name) {
+  const blank = TEMPLATES.find(t => t.id === 'en-blanco');
+  return createFromTemplate(blank, { name: name || 'Documento sin título' });
+}
+async function duplicateProject(id) {
+  if (id === state.projectId) await saveProject();
+  const rec = await idb.getProject(id);
+  if (!rec) return null;
+  const copy = JSON.parse(JSON.stringify({ ...rec, files: undefined }));
+  copy.id = newId();
+  copy.name = uniqueProjectName(rec.name + ' (copia)');
+  copy.createdAt = copy.modifiedAt = Date.now();
+  copy.files = {};
+  for (const [path, f] of Object.entries(rec.files)) {
+    copy.files[path] = f.kind === 'text'
+      ? { kind: 'text', text: f.text }
+      : { kind: 'binary', data: new Uint8Array(f.data) };
+  }
+  await idb.putProject(copy);
+  await refreshProjects();
+  renderHome();
+  toast(`Proyecto duplicado: «${copy.name}»`);
+  return copy;
+}
+async function renameProject(id, newName) {
+  const name = (newName || '').trim();
+  if (!name) return false;
+  if (id === state.projectId) {
+    state.projectName = name;
+    $('projectName').value = name;
+    markModified();
+    await saveProject();
+  } else {
+    const rec = await idb.getProject(id);
+    if (!rec) return false;
+    rec.name = name;
+    rec.modifiedAt = Date.now();
+    await idb.putProject(rec);
+  }
+  await refreshProjects();
+  renderHome();
+  renderTree();
+  return true;
+}
+async function deleteProject(id, { confirm = true } = {}) {
+  const meta = state.projects.find(p => p.id === id);
+  if (confirm) {
+    const ok = await modalPrompt({
+      title: 'Borrar proyecto',
+      text: `¿Borrar «${meta ? meta.name : 'este proyecto'}» y todos sus archivos? No se puede deshacer.`,
+      okLabel: 'Borrar', input: false,
+    });
+    if (!ok) return false;
+  }
+  await idb.delProject(id);
+  if (id === state.projectId) {
+    // No guardar de vuelta el proyecto borrado.
+    state.projectId = null;
+    pendingTouch = false;
+    clearTimeout(saveTimer);
+  }
+  await refreshProjects();
+  renderHome();
+  toast('Proyecto borrado');
+  return true;
+}
+function zipBytesOfRecord(rec) {
+  const entries = {};
+  for (const [path, f] of Object.entries(rec.files || {})) {
+    if (baseOf(path) === '.gitkeep') continue;
+    entries[path] = f.kind === 'text' ? strToU8(f.text) : new Uint8Array(f.data);
+  }
+  return zipSync(entries, { level: 6 });
+}
+async function exportProjectZip(id) {
+  if (id === state.projectId) await saveProject();
+  const rec = await idb.getProject(id);
+  if (!rec) return false;
+  saveBytes(`${rec.name || 'proyecto'}.zip`, 'application/zip', zipBytesOfRecord(rec));
+  return true;
+}
+
+async function migrateLegacyProject() {
+  // Proyecto único de v0.3 / v0.1 -> primer proyecto de la lista.
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch {}
+  if (!saved) {
+    try {
+      const main = localStorage.getItem('latexlocal.main');
+      const bib = localStorage.getItem('latexlocal.bib');
+      if (main !== null || bib !== null) {
+        saved = {
+          projectName: localStorage.getItem('latexlocal.project') || 'mi-documento',
+          engine: localStorage.getItem('latexlocal.engine') || 'pdflatex',
+          mainPath: 'main.tex',
+          textFiles: { 'main.tex': main ?? TEMPLATE, 'refs.bib': bib ?? BIB_TEMPLATE },
+          binaryPaths: [], openTabs: ['main.tex', 'refs.bib'], activePath: 'main.tex',
+        };
+      }
+    } catch {}
+  }
+  if (!saved) return null;
+  const files = {};
+  for (const [path, text] of Object.entries(saved.textFiles || {})) {
+    files[path] = { kind: 'text', text };
+  }
+  for (const path of saved.binaryPaths || []) {
+    try {
+      const data = await idb.legacyGet(path);
+      if (data) files[path] = { kind: 'binary', data: new Uint8Array(data) };
+    } catch {}
+  }
+  if (!Object.keys(files).length) return null;
+  const rec = await createProjectRecord({
+    name: saved.projectName || 'mi-documento', templateId: null,
+    templateName: 'Proyecto migrado', files,
+    mainPath: saved.mainPath || 'main.tex', engine: saved.engine || 'pdflatex',
+  });
+  rec.openTabs = (saved.openTabs || []).filter(p => files[p]);
+  rec.activePath = saved.activePath;
+  await idb.putProject(rec);
+  await refreshProjects();
+  return rec;
+}
+
+async function initProjects() {
+  const settings = loadSettings();
+  state.themeId = settings.themeId || 'dracula';
+  state.customThemes = Array.isArray(settings.customThemes) ? settings.customThemes : [];
+  state.fontSize = settings.fontSize || 14;
+  state.wordWrap = !!settings.wordWrap;
+  state.tabSize = settings.tabSize || 2;
+  state.initialized = !!settings.initialized;
+  await refreshProjects();
+  if (!state.projects.length) {
+    const migrated = await migrateLegacyProject();
+    if (!migrated && !state.initialized) {
+      // Primera instalación: proyecto de ejemplo para empezar.
+      await createProjectRecord({
+        name: 'mi-documento', templateId: 'ejemplo',
+        templateName: 'Documento de ejemplo',
+        files: {
+          'main.tex': { kind: 'text', text: TEMPLATE },
+          'refs.bib': { kind: 'text', text: BIB_TEMPLATE },
+        },
+        mainPath: 'main.tex',
+      });
+    }
+  }
+  state.initialized = true;
+  const lastId = settings.lastProjectId;
+  const first = state.projects.find(p => p.id === lastId) || state.projects[0];
+  if (first) {
+    const rec = await idb.getProject(first.id);
+    if (rec) loadProjectRecord(rec);
+  }
+  saveSettings();
 }
 
 // ---------- Utilidades UI ----------
@@ -300,6 +572,23 @@ function fileIcon(path) {
   return `<svg class="ficon" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z" stroke="${color}"/><path d="M14 3v5h5" stroke="${color}"/><text x="12" y="18" text-anchor="middle" font-size="8" fill="${color}" stroke="none" font-weight="700">${glyph}</text></svg>`;
 }
 const escapeHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const IMAGE_EXT = new Set(['png','jpg','jpeg','gif','webp','bmp','svg']);
+const isImagePath = p => IMAGE_EXT.has(extOf(p));
+const thumbCache = new Map();
+function thumbUrl(path, data) {
+  const hit = thumbCache.get(path);
+  if (hit && hit.data === data) return hit.url;
+  if (hit) URL.revokeObjectURL(hit.url);
+  const ext = extOf(path);
+  const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+  const url = URL.createObjectURL(new Blob([data], { type: mime }));
+  thumbCache.set(path, { data, url });
+  return url;
+}
+function clearThumbCache() {
+  for (const { url } of thumbCache.values()) URL.revokeObjectURL(url);
+  thumbCache.clear();
+}
 const fmtSize = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 
 // ---------- Editor CodeMirror 6 ----------
@@ -476,7 +765,7 @@ function editorExtensions() {
         if (f && f.kind === 'text') {
           f.text = update.state.doc.toString();
           if (!f.dirty) { f.dirty = true; renderTabs(); }
-          scheduleSave();
+          markModified();
           scheduleStats();
         }
       }
@@ -625,7 +914,10 @@ function renderTree() {
       const el = document.createElement('div');
       el.className = 'tree-item' + (path === state.activePath ? ' selected' : '');
       el.title = path;
-      el.innerHTML = `<span class="chev"></span>${fileIcon(path)}<span class="fname">${escapeHtml(baseOf(path))}</span>${path === state.mainPath ? '<span class="main-dot" title="Archivo principal">● principal</span>' : ''}<button class="item-menu" title="Opciones">⋯</button>`;
+      const fobj = state.files.get(path);
+      const thumb = fobj && fobj.kind === 'binary' && isImagePath(path)
+        ? `<img class="tree-thumb" src="${thumbUrl(path, fobj.data)}" alt="">` : fileIcon(path);
+      el.innerHTML = `<span class="chev"></span>${thumb}<span class="fname">${escapeHtml(baseOf(path))}</span>${path === state.mainPath ? '<span class="main-dot" title="Archivo principal">● principal</span>' : ''}<button class="item-menu" title="Opciones">⋯</button>`;
       el.addEventListener('click', e => {
         if (e.target.closest('.item-menu')) { fileMenu(e, path); return; }
         showInEditor(path);
@@ -694,14 +986,14 @@ function uniquePath(path) {
 function addTextFile(path, text, { open = true } = {}) {
   path = uniquePath(path.replace(/^\/+/, ''));
   state.files.set(path, { path, kind: 'text', text, dirty: true });
-  renderTree(); scheduleSave();
+  renderTree(); markModified();
   if (open) showInEditor(path);
   return path;
 }
 function addBinaryFile(path, data, { open = false } = {}) {
   path = uniquePath(path.replace(/^\/+/, ''));
   state.files.set(path, { path, kind: 'binary', data, dirty: true });
-  renderTree(); scheduleSave();
+  renderTree(); markModified();
   if (open) showInEditor(path);
   return path;
 }
@@ -733,7 +1025,6 @@ async function renameFile(path) {
   state.files.delete(path);
   f.path = name; f.dirty = true;
   state.files.set(name, f);
-  if (f.kind === 'binary') { await idb.del(path); await idb.put(name, f.data); }
   if (editorStates.has(path)) { editorStates.set(name, editorStates.get(path)); editorStates.delete(path); }
   state.openTabs = state.openTabs.map(p => p === path ? name : p);
   if (state.mainPath === path) state.mainPath = name;
@@ -750,7 +1041,6 @@ async function deleteFile(path) {
   const f = state.files.get(path);
   state.files.delete(path);
   editorStates.delete(path);
-  if (f?.kind === 'binary') await idb.del(path);
   state.openTabs = state.openTabs.filter(p => p !== path);
   if (state.mainPath === path) {
     state.mainPath = [...state.files.keys()].find(p => p.endsWith('.tex')) || [...state.files.keys()][0] || 'main.tex';
@@ -772,7 +1062,6 @@ async function deleteFolder(dirPath) {
   if (!ok) return;
   for (const p of inside) {
     const f = state.files.get(p);
-    if (f?.kind === 'binary') await idb.del(p);
     state.files.delete(p);
     editorStates.delete(p);
   }
@@ -788,62 +1077,118 @@ async function deleteFolder(dirPath) {
 }
 
 // ---------- Importar / exportar ----------
-function classifyAndAdd(name, data) {
-  // data: Uint8Array. Devuelve la ruta añadida o null.
+function classifyEntry(name, data) {
+  // data: Uint8Array -> {kind, text|data}
   const ext = extOf(name);
-  if (ext === 'zip') return importZip(name, data);
-  if (BIN_EXT.has(ext)) return addBinaryFile(name, data);
+  if (BIN_EXT.has(ext)) return { kind: 'binary', data };
   if (TEXT_EXT.has(ext) || data.length < 2_000_000) {
     try {
       const text = new TextDecoder('utf-8', { fatal: false }).decode(data);
-      if (!text.includes('\u0000')) return addTextFile(name, text, { open: false });
+      if (!text.includes('\u0000')) return { kind: 'text', text };
     } catch {}
   }
-  return addBinaryFile(name, data);
+  return { kind: 'binary', data };
 }
-function importZip(zipName, data) {
+function classifyAndAdd(name, data) {
+  const entry = classifyEntry(name, data);
+  return entry.kind === 'text'
+    ? addTextFile(name, entry.text, { open: false })
+    : addBinaryFile(name, entry.data);
+}
+function detectMainPath(files) {
+  const paths = Object.keys(files);
+  return paths.find(p => baseOf(p) === 'main.tex')
+    || paths.find(p => p.endsWith('.tex') && files[p].kind === 'text'
+        && files[p].text.includes('\\documentclass'))
+    || paths.find(p => p.endsWith('.tex'))
+    || paths[0] || 'main.tex';
+}
+function zipToFiles(zipName, data) {
   let entries;
   try { entries = unzipSync(data); }
   catch (e) { toast(`No se pudo leer ${zipName}: ${e.message}`, true); return null; }
   const names = Object.keys(entries).filter(n =>
     !n.endsWith('/') && !n.startsWith('__MACOSX/') && !baseOf(n).startsWith('._'));
   if (!names.length) { toast(`${zipName} está vacío`, true); return null; }
-  // Si todo cuelga de una sola carpeta raíz, se quita ese prefijo.
   const roots = new Set(names.map(n => n.split('/')[0]));
   const strip = roots.size === 1 && names.every(n => n.includes('/')) ? [...roots][0] + '/' : '';
-  const added = [];
+  const files = {};
   for (const n of names) {
     const rel = strip ? n.slice(strip.length) : n;
-    if (!rel) continue;
-    const p = classifyAndAdd(rel, entries[n]);
-    if (p) added.push(p);
+    if (!rel || extOf(rel) === 'zip') continue;
+    files[rel] = classifyEntry(rel, entries[n]);
   }
-  // Archivo principal: el .tex con \documentclass, o main.tex
-  const mainCandidate = added.find(p => baseOf(p) === 'main.tex')
-    || added.find(p => p.endsWith('.tex') && state.files.get(p)?.text?.includes('\\documentclass'));
-  if (mainCandidate) state.mainPath = mainCandidate;
-  if (mainCandidate) showInEditor(mainCandidate);
-  toast(`Proyecto importado: ${added.length} archivo(s) desde ${zipName}`);
-  return added[0] || null;
+  return Object.keys(files).length ? files : null;
 }
-// Ruta única de importación: la usan el puente nativo (SAF), el input file,
-// arrastrar-y-soltar y la prueba headless.
-async function importFiles(list) {
-  // list: [{name, data:Uint8Array}]
-  const added = [];
+async function importZipAsProject(zipName, data) {
+  const files = zipToFiles(zipName, data);
+  if (!files) return null;
+  if (state.projectId) await saveProject();
+  const rec = await createProjectRecord({
+    name: baseOf(zipName).replace(/\.zip$/i, '') || 'Proyecto importado',
+    templateId: null, templateName: 'Importado (.zip)',
+    files, mainPath: detectMainPath(files), engine: state.engine || 'pdflatex',
+  });
+  loadProjectRecord(rec);
+  enterEditor();
+  toast(`Proyecto «${rec.name}» importado: ${Object.keys(files).length} archivo(s)`);
+  return rec;
+}
+async function importLooseAsProject(list) {
+  const files = {};
   for (const { name, data } of list) {
     const clean = name.replace(/\\/g, '/').replace(/^\/+/, '');
-    const p = classifyAndAdd(clean, data instanceof Uint8Array ? data : new Uint8Array(data));
-    if (p) added.push(p);
+    files[clean] = classifyEntry(clean, data instanceof Uint8Array ? data : new Uint8Array(data));
   }
-  if (added.length) {
-    const firstTex = added.find(p => p.endsWith('.tex'));
-    showInEditor(firstTex || added[0]);
-    if (list.length > 1 || !added[0].endsWith('.zip')) {
-      toast(`Importado(s): ${added.join(', ')}`);
+  if (!Object.keys(files).length) return null;
+  if (state.projectId) await saveProject();
+  const mainPath = detectMainPath(files);
+  const rec = await createProjectRecord({
+    name: baseOf(mainPath).replace(/\.[^.]+$/, '') || 'Proyecto importado',
+    templateId: null, templateName: 'Importado',
+    files, mainPath, engine: state.engine || 'pdflatex',
+  });
+  loadProjectRecord(rec);
+  enterEditor();
+  toast(`Proyecto «${rec.name}» creado con ${Object.keys(files).length} archivo(s)`);
+  return rec;
+}
+// Ruta única de importación: puente nativo (SAF), input file,
+// arrastrar-y-soltar y prueba headless. Un .zip siempre crea proyecto
+// nuevo; archivos sueltos se suman al proyecto abierto, o crean uno
+// nuevo si se importa desde la pantalla de inicio.
+async function importFiles(list, context) {
+  const ctx = context || state.pendingImportContext
+    || (state.view === 'home' ? 'home' : 'editor');
+  state.pendingImportContext = null;
+  const zips = list.filter(f => extOf(f.name) === 'zip');
+  const loose = list.filter(f => extOf(f.name) !== 'zip');
+  const added = [];
+  let lastProject = null;
+  for (const z of zips) {
+    lastProject = await importZipAsProject(z.name,
+      z.data instanceof Uint8Array ? z.data : new Uint8Array(z.data)) || lastProject;
+    if (lastProject) added.push(lastProject.mainPath);
+  }
+  if (loose.length) {
+    if (ctx === 'home' || !state.projectId) {
+      lastProject = await importLooseAsProject(loose) || lastProject;
+      if (lastProject) added.push(lastProject.mainPath);
+    } else {
+      for (const { name, data } of loose) {
+        const clean = name.replace(/\\/g, '/').replace(/^\/+/, '');
+        const p = classifyAndAdd(clean, data instanceof Uint8Array ? data : new Uint8Array(data));
+        if (p) added.push(p);
+      }
+      if (added.length) {
+        showInEditor(added.find(p => p.endsWith('.tex')) || added[0]);
+        toast(`Importado(s) al proyecto: ${added.join(', ')}`);
+      }
+      renderTree(); markModified();
     }
   }
-  renderTree(); scheduleSave();
+  await refreshProjects();
+  if (state.view === 'home') renderHome();
   return added;
 }
 // Callback del puente nativo Android (SAF): metadatos + URL servida desde caché.
@@ -920,14 +1265,16 @@ function saveFileCopy(path) {
   const bytes = f.kind === 'text' ? strToU8(f.text) : f.data;
   saveBytes(baseOf(path), 'application/octet-stream', bytes);
 }
-function exportZip() {
+async function exportZip() {
+  if (state.projectId) return exportProjectZip(state.projectId);
   const entries = {};
   for (const f of state.files.values()) {
     if (baseOf(f.path) === '.gitkeep') continue;
     entries[f.path] = f.kind === 'text' ? strToU8(f.text) : f.data;
   }
-  const zipped = zipSync(entries, { level: 6 });
-  saveBytes(`${state.projectName || 'proyecto'}.zip`, 'application/zip', zipped);
+  saveBytes(`${state.projectName || 'proyecto'}.zip`, 'application/zip',
+    zipSync(entries, { level: 6 }));
+  return true;
 }
 
 // ---------- Buscar en el proyecto ----------
@@ -973,7 +1320,7 @@ function gotoLine(lineNo) {
 const pdfViewer = {
   doc: null, scale: 1, fitWidth: true, rendering: false, pageCount: 0,
   async load(bytes) {
-    if (this.doc) { try { await this.doc.destroy(); } catch {} }
+    if (this.doc) { try { await this.doc.destroy?.(); } catch {} }
     const data = bytes.slice(); // pdf.js se queda con el buffer
     this.doc = await pdfjsLib.getDocument({
       data,
@@ -1122,6 +1469,8 @@ function renderErrors(errors) {
 }
 
 async function compile() {
+  if (state.view === 'home') enterEditor();
+  if (!state.projectId) { toast('Crea o abre un proyecto primero', true); goHome(); return { success: false, error: 'sin proyecto' }; }
   // Sincronizar editor activo
   if (editorView && state.activePath && state.files.get(state.activePath)?.kind === 'text') {
     state.files.get(state.activePath).text = editorView.state.doc.toString();
@@ -1257,7 +1606,7 @@ function choiceSheet(title, note, choices) {
       for (const c of choices) {
         const btn = document.createElement('button');
         btn.className = 'choice-item';
-        btn.innerHTML = `<span>${escapeHtml(c.label)}</span>${c.hint ? `<small>${escapeHtml(c.hint)}</small>` : ''}`;
+        btn.innerHTML = `${c.thumb ? `<img class="choice-thumb" src="${c.thumb}" alt="">` : ''}<span>${escapeHtml(c.label)}</span>${c.hint ? `<small>${escapeHtml(c.hint)}</small>` : ''}`;
         btn.addEventListener('click', () => { closeSheet(); resolve(c.value); });
         list.appendChild(btn);
       }
@@ -1390,7 +1739,8 @@ async function insertFigure() {
     return;
   }
   const chosen = await choiceSheet('Insertar figura', 'Elige una imagen del proyecto:',
-    images.map(p => ({ label: p, hint: fmtSize(state.files.get(p).data?.length || 0), value: p })));
+    images.map(p => ({ label: p, hint: fmtSize(state.files.get(p).data?.length || 0), value: p,
+      thumb: isImagePath(p) ? thumbUrl(p, state.files.get(p).data) : null })));
   if (!chosen) return;
   insertSnippet(`\\begin{figure}[h]
 \\centering
@@ -1581,29 +1931,11 @@ function renderOutline() {
 
 // ---------- Plantillas ----------
 async function applyTemplate(template) {
-  const ok = await modalPrompt({
-    title: `Plantilla: ${template.name}`,
-    text: 'Se reemplazará el proyecto actual por esta plantilla. Exporta un .zip antes si quieres conservarlo.',
-    okLabel: 'Usar plantilla', input: false,
-  });
-  if (!ok) return false;
-  state.files.clear();
-  editorStates.clear();
-  await idb.clear();
-  for (const [path, text] of Object.entries(template.files)) {
-    state.files.set(path, { path, kind: 'text', text, dirty: true });
-  }
-  state.mainPath = 'main.tex';
-  state.projectName = template.id;
-  $('projectName').value = template.id;
-  state.openTabs = Object.keys(template.files);
-  state.activePath = null;
-  showInEditor('main.tex');
+  // Crea un proyecto nuevo desde la plantilla; el actual se conserva.
+  await createFromTemplate(template);
   renderOutline();
   renderStats();
-  scheduleSave();
   if (isMobile()) setMobileView('editor');
-  toast(`Plantilla «${template.name}» lista. Pulsa Compilar.`);
   return true;
 }
 
@@ -1774,6 +2106,11 @@ function openCustomThemeEditor() {
 // ---------- Paleta de comandos ----------
 function commandList() {
   const cmds = [
+    { label: 'Ir a la pantalla de inicio', run: goHome },
+    { label: 'Nuevo proyecto en blanco', run: async () => {
+        const name = await modalPrompt({ title: 'Nuevo proyecto', value: 'Mi proyecto', okLabel: 'Crear' });
+        if (name) await newBlankProject(name);
+      } },
     { label: 'Compilar documento', hint: 'Ctrl+Enter', run: compile },
     { label: 'Abrir archivos del dispositivo…', run: pickFiles },
     { label: 'Exportar proyecto .zip', run: exportZip },
@@ -1857,6 +2194,8 @@ const MOBILE_VIEWS = {
   archivos: 'explorer', herramientas: 'tools', ajustes: 'themes',
 };
 function setMobileView(view) {
+  if (view === 'inicio') { goHome(); return; }
+  if (state.view === 'home') enterEditor();
   state.mobileView = view;
   document.body.dataset.mobileView = view;
   document.querySelectorAll('#bottomnav [data-mobile]').forEach(b =>
@@ -2048,26 +2387,22 @@ $('newFileBtn').addEventListener('click', () => newFile());
 $('newFolderBtn').addEventListener('click', newFolder);
 $('projectName').addEventListener('input', e => {
   state.projectName = e.target.value.trim() || 'mi-documento';
-  renderTree(); scheduleSave();
+  renderTree(); markModified();
 });
 $('engine').addEventListener('change', e => setEngine(e.target.value));
 $('resetBtn').addEventListener('click', async () => {
-  const ok = await modalPrompt({
-    title: 'Restaurar plantilla',
-    text: 'Se reemplazará todo el proyecto por la plantilla inicial. Exporta un .zip antes si quieres conservarlo.',
-    okLabel: 'Restaurar', input: false,
+  const rec = await createProjectRecord({
+    name: 'mi-documento', templateId: 'ejemplo',
+    templateName: 'Documento de ejemplo',
+    files: {
+      'main.tex': { kind: 'text', text: TEMPLATE },
+      'refs.bib': { kind: 'text', text: BIB_TEMPLATE },
+    },
+    mainPath: 'main.tex',
   });
-  if (!ok) return;
-  state.files.clear();
-  editorStates.clear();
-  await idb.clear();
-  state.files.set('main.tex', { path: 'main.tex', kind: 'text', text: TEMPLATE, dirty: true });
-  state.files.set('refs.bib', { path: 'refs.bib', kind: 'text', text: BIB_TEMPLATE, dirty: true });
-  state.mainPath = 'main.tex';
-  state.openTabs = ['main.tex', 'refs.bib'];
-  state.activePath = null;
-  showInEditor('main.tex');
-  scheduleSave();
+  loadProjectRecord(rec);
+  enterEditor();
+  toast('Proyecto de ejemplo creado');
 });
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -2087,9 +2422,136 @@ addEventListener('keydown', e => {
   }
 });
 
+// ---------- Pantalla de inicio (home) ----------
+const TEMPLATE_ICONS = {
+  'articulo-cientifico': '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h5M10 17h5"/><path d="m15.5 19.5 2 2 3.5-4"/>',
+  'articulo': '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h5M10 17h5"/>',
+  'libro': '<path d="M5 3h13a1 1 0 0 1 1 1v17H6a1 1 0 0 1-1-1z"/><path d="M5 18a1 1 0 0 1 1-1h13"/>',
+  'recetario': '<path d="M6 3v7a2 2 0 0 0 2 2v9M6 3v4M10 3v4M8 12V3M18 3c-2 0-3 3-3 6 0 2 1 3 3 3v9"/>',
+  'beamer': '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v3M8 21h8M7 12l3-3 3 2 4-4"/>',
+  'informe': '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 12h5M10 16h5M10 20h3"/>',
+  'carta': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  'cv': '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+  'examen': '<path d="M7 3h7l5 5v13H7z"/><path d="m10 14 2 2 4-4"/>',
+  'tarea': '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  'en-blanco': '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',
+};
+function fmtDate(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const hoy = new Date();
+  const sameDay = d.toDateString() === hoy.toDateString();
+  const ayer = new Date(hoy); ayer.setDate(hoy.getDate() - 1);
+  const hora = d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  if (sameDay) return `Hoy, ${hora}`;
+  if (d.toDateString() === ayer.toDateString()) return `Ayer, ${hora}`;
+  return d.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function enterEditor() {
+  state.view = 'editor';
+  document.body.dataset.appView = 'editor';
+  document.querySelectorAll('#bottomnav [data-mobile]').forEach(b =>
+    b.classList.toggle('active', b.dataset.mobile === (isMobile() ? state.mobileView : 'editor')));
+  if (editorView) setTimeout(() => editorView.requestMeasure(), 60);
+  if (pdfViewer.doc && pdfViewer.fitWidth) setTimeout(() => pdfViewer.render(), 60);
+}
+async function goHome() {
+  if (state.projectId) await saveProject();
+  await refreshProjects();
+  state.view = 'home';
+  document.body.dataset.appView = 'home';
+  document.querySelectorAll('#bottomnav [data-mobile]').forEach(b =>
+    b.classList.toggle('active', b.dataset.mobile === 'inicio'));
+  renderHome();
+}
+function projectCard(meta) {
+  const card = document.createElement('div');
+  card.className = 'project-card' + (meta.id === state.projectId ? ' current' : '');
+  card.dataset.projectId = meta.id;
+  const icon = TEMPLATE_ICONS[meta.templateId] || TEMPLATE_ICONS['en-blanco'];
+  card.innerHTML = `
+    <div class="project-card-icon"><svg viewBox="0 0 24 24">${icon}</svg></div>
+    <div class="project-card-main">
+      <h4>${escapeHtml(meta.name)}</h4>
+      <p>${escapeHtml(meta.templateName || 'Proyecto')} · ${ENGINE_LABELS[meta.engine] || meta.engine}</p>
+      <p class="project-meta">${meta.fileCount} archivo(s) · ${fmtSize(meta.size)} · ${fmtDate(meta.modifiedAt)}</p>
+    </div>
+    <button class="project-menu-btn" title="Opciones del proyecto" aria-label="Opciones">⋯</button>`;
+  card.addEventListener('click', e => {
+    if (e.target.closest('.project-menu-btn')) return;
+    openProject(meta.id);
+  });
+  card.querySelector('.project-menu-btn').addEventListener('click', e => {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    contextMenu({ clientX: r.left - 190, clientY: r.bottom + 4 }, [
+      { label: 'Abrir', action: () => openProject(meta.id) },
+      { label: 'Renombrar…', action: async () => {
+          const name = await modalPrompt({ title: 'Renombrar proyecto', value: meta.name, okLabel: 'Renombrar' });
+          if (name) await renameProject(meta.id, name);
+        } },
+      { label: 'Duplicar', action: () => duplicateProject(meta.id) },
+      { label: 'Exportar como .zip', action: () => exportProjectZip(meta.id) },
+      '-',
+      { label: 'Borrar proyecto', danger: true, action: () => deleteProject(meta.id) },
+    ]);
+  });
+  return card;
+}
+function templateCard(tpl) {
+  const card = document.createElement('button');
+  card.className = 'home-template-card';
+  card.dataset.template = tpl.id;
+  card.innerHTML = `
+    <span class="home-template-icon"><svg viewBox="0 0 24 24">${TEMPLATE_ICONS[tpl.id] || TEMPLATE_ICONS['en-blanco']}</svg></span>
+    <span class="home-template-text"><b>${escapeHtml(tpl.name)}</b>
+    <small>${escapeHtml(tpl.desc)}</small></span>
+    ${tpl.featured ? '<span class="featured-badge">Destacada</span>' : ''}`;
+  card.addEventListener('click', () => createFromTemplate(tpl));
+  return card;
+}
+function renderHome() {
+  const grid = $('projectGrid');
+  if (!grid) return;
+  const q = ($('homeSearch').value || '').trim().toLowerCase();
+  const list = state.projects.filter(p =>
+    !q || p.name.toLowerCase().includes(q)
+      || (p.templateName || '').toLowerCase().includes(q));
+  grid.innerHTML = '';
+  if (!list.length) {
+    grid.innerHTML = `<div class="home-empty">${state.projects.length
+      ? 'Ningún proyecto coincide con la búsqueda.'
+      : 'Todavía no tienes proyectos. Crea uno nuevo o elige una plantilla.'}</div>`;
+  }
+  for (const meta of list) grid.appendChild(projectCard(meta));
+  $('homeProjectCount').textContent = state.projects.length
+    ? `${state.projects.length} proyecto(s) en este dispositivo` : '';
+  const tplHost = $('homeTemplateGrid');
+  tplHost.innerHTML = '';
+  const ordered = [...TEMPLATES].sort((a, b) =>
+    (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
+  for (const tpl of ordered) tplHost.appendChild(templateCard(tpl));
+}
+$('homeSearch').addEventListener('input', renderHome);
+$('homeNewBtn').addEventListener('click', async () => {
+  const name = await modalPrompt({
+    title: 'Nuevo proyecto',
+    text: 'Nombre del proyecto. Empieza como documento en blanco; también puedes elegir una plantilla abajo.',
+    value: 'Mi proyecto', okLabel: 'Crear',
+  });
+  if (name) await newBlankProject(name);
+});
+$('homeImportBtn').addEventListener('click', () => {
+  state.pendingImportContext = 'home';
+  pickFiles();
+});
+$('homeBtn').addEventListener('click', goHome);
+$('homeTopBtn').addEventListener('click', goHome);
+document.querySelector('.brand').addEventListener('click', goHome);
+
 // ---------- Arranque ----------
 (async function init() {
-  await restoreProject();
+  await initProjects();
   currentTheme = findTheme(state.themeId);
   applyThemeToCss(currentTheme);
   $('projectName').value = state.projectName;
@@ -2104,17 +2566,28 @@ addEventListener('keydown', e => {
   buildTools();
   renderThemeList();
   syncThemeSelect();
-  showInEditor(state.activePath || state.mainPath);
   renderOutline();
   renderStats();
-  setMobileView(isMobile() ? 'editor' : state.mobileView);
+  // Al abrir, pantalla de inicio con proyectos y plantillas.
+  state.view = 'home';
+  document.body.dataset.appView = 'home';
+  document.body.dataset.mobileView = 'inicio';
+  document.querySelectorAll('#bottomnav [data-mobile]').forEach(b =>
+    b.classList.toggle('active', b.dataset.mobile === 'inicio'));
+  renderHome();
   if (!isMobile() && innerWidth < 1024) $('sidebar').classList.add('hidden');
   setCompileStatus('Listo · compila 100 % local');
   window.__latexLocal = {
     compile, importFiles, showInEditor, setLayout, setMobileView, showSideView,
     setThemeById, applyTheme, importThemeXml, exportThemeXml, openCustomThemeEditor,
     insertSnippet, makeTable, makeMatrix, applyTemplate, openPalette, closePalette,
-    renderOutline, documentStats, formatIndent,
+    renderOutline, documentStats, formatIndent, gotoLine,
+    goHome, enterEditor, openProject, createFromTemplate, newBlankProject,
+    duplicateProject, renameProject, deleteProject, exportProjectZip,
+    refreshProjects, renderHome, saveProject,
+    get view() { return state.view; },
+    get projectId() { return state.projectId; },
+    get projects() { return state.projects; },
     get themes() { return allThemes().map(th => ({ id: th.id, name: th.name, type: th.type, custom: !!th.custom })); },
     get currentThemeId() { return currentTheme.id; },
     get templates() { return TEMPLATES.map(t => t.id); },

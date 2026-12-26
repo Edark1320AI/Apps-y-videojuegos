@@ -114,7 +114,7 @@ Conclusiones del trabajo.
     },
   },
   {
-    id: 'beamer', name: 'Presentación Beamer', desc: 'Diapositivas con tema Madrid, bloques, columnas y TikZ.',
+    id: 'beamer', name: 'Presentación Beamer', featured: true, desc: 'Diapositivas con tema Madrid, bloques, columnas y TikZ.',
     files: {
       'main.tex': String.raw`\documentclass[aspectratio=169]{beamer}
 \usepackage[utf8]{inputenc}
@@ -353,6 +353,298 @@ Demuestra que $\sqrt{2}$ es irracional.
 \begin{solucion}
 Por contradicción: supón $\sqrt{2} = p/q$ en términos mínimos\ldots
 \end{solucion}
+
+\end{document}
+`,
+    },
+  },
+  {
+    id: 'articulo-cientifico', name: 'Artículo científico', featured: true,
+    desc: 'Resumen, palabras clave, metodología, resultados con tabla y figura, discusión y referencias BibLaTeX.',
+    files: {
+      'main.tex': String.raw`\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,xcolor,graphicx,hyperref}
+\usepackage{tikz}
+\usetikzlibrary{babel}
+\usepackage[backend=biber,style=numeric]{biblatex}
+\addbibresource{refs.bib}
+
+\title{Título del artículo científico}
+\author{Nombre Apellido\thanks{Institución, correo@ejemplo.com}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Resumen del trabajo en 150--250 palabras: problema estudiado,
+método empleado, resultados principales y conclusión. Debe poder
+leerse de forma independiente del resto del artículo.
+
+\medskip
+\noindent\textbf{Palabras clave:} palabra uno, palabra dos,
+palabra tres, palabra cuatro.
+\end{abstract}
+
+\section{Introducción}
+Contexto del problema, trabajos previos y objetivo del estudio.
+Cita de ejemplo \cite{ejemplo2026} y referencia clásica
+\cite{knuth1984}.
+
+\section{Metodología}
+Descripción reproducible del procedimiento: materiales, diseño
+experimental y análisis estadístico. La ecuación central es
+\begin{equation}
+  E = mc^2,
+  \label{eq:energia}
+\end{equation}
+donde $E$ es la energía, $m$ la masa y $c$ la velocidad de la luz.
+
+\section{Resultados}
+Los resultados principales se resumen en la tabla~\ref{tab:resultados}
+y en la figura~\ref{fig:curva}.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lcr}
+\toprule
+Grupo & $n$ & Media $\pm$ DE\\
+\midrule
+Control & 30 & $10.2 \pm 1.1$\\
+Tratamiento & 30 & $14.7 \pm 1.3$\\
+\bottomrule
+\end{tabular}
+\caption{Resultados por grupo}
+\label{tab:resultados}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=1.1]
+  \draw[->] (-0.2,0) -- (4.2,0) node[right]{$x$};
+  \draw[->] (0,-0.2) -- (0,2.6) node[above]{$y$};
+  \draw[thick,blue,domain=0:4,samples=60] plot (\x,{0.15*\x*\x});
+  \node at (3.1,0.6) {$y=0.15x^2$};
+\end{tikzpicture}
+\caption{Curva de resultados. Sustitúyela por tu gráfica o imagen
+con \texttt{\textbackslash includegraphics}.}
+\label{fig:curva}
+\end{figure}
+
+\section{Discusión}
+Interpretación de los resultados, comparación con la literatura,
+limitaciones del estudio y trabajo futuro.
+
+\section{Conclusiones}
+Conclusión principal en dos o tres frases, sin repetir el resumen.
+
+\printbibliography
+\end{document}
+`,
+      'refs.bib': BIB,
+    },
+  },
+  {
+    id: 'libro', name: 'Libro', featured: true,
+    desc: 'Portada, índice y capítulos en archivos separados, listos para escribir por partes.',
+    files: {
+      'main.tex': String.raw`\documentclass[11pt,oneside]{book}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,booktabs,xcolor,graphicx,hyperref}
+\usepackage{tikz}
+\usetikzlibrary{babel}
+
+\title{Título del libro}
+\author{Nombre Apellido}
+\date{\today}
+
+\begin{document}
+
+\begin{titlepage}
+\begin{center}
+\vspace*{3cm}
+{\Huge\bfseries Título del libro\par}
+\vspace{1.2cm}
+{\Large Un subtítulo descriptivo\par}
+\vspace{2.5cm}
+{\large Nombre Apellido\par}
+\vfill
+{\large \today\par}
+\end{center}
+\end{titlepage}
+
+\frontmatter
+\tableofcontents
+
+\mainmatter
+\include{capitulo1}
+\include{capitulo2}
+
+\backmatter
+\chapter*{Epílogo}
+Texto de cierre del libro.
+
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}
+`,
+      'capitulo1.tex': String.raw`\chapter{El comienzo}
+Primer capítulo del libro. Cada capítulo vive en su propio archivo
+(\texttt{capitulo1.tex}, \texttt{capitulo2.tex}), así el proyecto se
+mantiene ordenado aunque crezca.
+
+\section{Primera escena}
+Texto de la primera sección. Puedes citar con \cite{knuth1984} y
+usar matemáticas como $a^2 + b^2 = c^2$.
+
+\section{Desarrollo}
+Más texto del capítulo uno.
+`,
+      'capitulo2.tex': String.raw`\chapter{El desarrollo}
+Segundo capítulo. Para añadir más, crea \texttt{capitulo3.tex} en el
+explorador y agrega \texttt{\textbackslash include\{capitulo3\}} en
+\texttt{main.tex}.
+
+\section{Un giro}
+Texto de la sección.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lr}
+\toprule
+Elemento & Cantidad\\
+\midrule
+Capítulos & 2\\
+Páginas & \ldots\\
+\bottomrule
+\end{tabular}
+\caption{Datos del libro}
+\end{table}
+`,
+      'refs.bib': BIB,
+    },
+  },
+  {
+    id: 'recetario', name: 'Recetario', featured: true,
+    desc: 'Portada, índice y recetas con ingredientes, preparación, tiempos y porciones en cajas de colores.',
+    files: {
+      'main.tex': String.raw`\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{xcolor,graphicx,hyperref,enumitem}
+\usepackage[most]{tcolorbox}
+\definecolor{terracota}{HTML}{C05621}
+\definecolor{crema}{HTML}{FFF7E8}
+\newtcolorbox{receta}[1]{colback=crema,colframe=terracota,
+  title=#1,fonttitle=\bfseries,breakable}
+
+\title{Mi recetario}
+\author{Nombre Apellido}
+\date{\today}
+
+\begin{document}
+
+\begin{titlepage}
+\begin{center}
+\vspace*{3cm}
+{\Huge\bfseries\color{terracota} Mi recetario\par}
+\vspace{1cm}
+{\Large Recetas de casa, paso a paso\par}
+\vspace{2.5cm}
+{\large Nombre Apellido\par}
+\vfill
+{\large \today\par}
+\end{center}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Platos fuertes}
+
+\begin{receta}{Arroz con pollo}
+\textbf{Tiempo:} 45 minutos \quad \textbf{Porciones:} 4 \quad
+\textbf{Dificultad:} Fácil
+
+\medskip
+\textbf{Ingredientes}
+\begin{itemize}[leftmargin=*,nosep]
+  \item 2 tazas de arroz
+  \item 500 g de pollo en piezas
+  \item 1 cebolla y 2 dientes de ajo
+  \item 4 tazas de caldo de pollo
+  \item Sal, pimienta y comino al gusto
+\end{itemize}
+
+\medskip
+\textbf{Preparación}
+\begin{enumerate}[leftmargin=*,nosep]
+  \item Dora el pollo en una olla con un poco de aceite y reserva.
+  \item Sofríe la cebolla y el ajo; agrega el arroz y tuesta 2 minutos.
+  \item Vierte el caldo, regresa el pollo y sazona.
+  \item Tapa y cocina a fuego bajo 20 minutos. Deja reposar 5 minutos.
+\end{enumerate}
+\end{receta}
+
+\section{Postres}
+
+\begin{receta}{Flan de caramelo}
+\textbf{Tiempo:} 1 hora + refrigeración \quad \textbf{Porciones:} 8
+\quad \textbf{Dificultad:} Media
+
+\medskip
+\textbf{Ingredientes}
+\begin{itemize}[leftmargin=*,nosep]
+  \item 1 lata de leche condensada
+  \item 1 lata de leche evaporada
+  \item 5 huevos
+  \item 1 cucharada de vainilla
+  \item 1 taza de azúcar para el caramelo
+\end{itemize}
+
+\medskip
+\textbf{Preparación}
+\begin{enumerate}[leftmargin=*,nosep]
+  \item Derrite el azúcar hasta formar caramelo y cubre el molde.
+  \item Licúa las leches, los huevos y la vainilla.
+  \item Vierte en el molde y hornea a baño maría a 180\,$^\circ$C
+        durante 50 minutos.
+  \item Refrigera al menos 4 horas y desmolda.
+\end{enumerate}
+\end{receta}
+
+\end{document}
+`,
+    },
+  },
+  {
+    id: 'en-blanco', name: 'Documento en blanco', featured: true,
+    desc: 'Documento mínimo en español, listo para escribir desde cero.',
+    files: {
+      'main.tex': String.raw`\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,graphicx,xcolor,hyperref}
+
+\title{Título}
+\author{Nombre Apellido}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+Escribe aquí tu documento.
 
 \end{document}
 `,
