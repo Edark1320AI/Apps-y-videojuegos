@@ -1,11 +1,5 @@
-// Compatibilidad con WebView antiguos + aviso visible si la app no arranca.
+// Aviso visible si la app no arranca.
 (function () {
-  function at(i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return i >= 0 && i < this.length ? this[i] : undefined; }
-  [Array.prototype, String.prototype, Object.getPrototypeOf(Int8Array.prototype)].forEach(function (p) {
-    if (!p.at) Object.defineProperty(p, 'at', { value: at, configurable: true, writable: true });
-  });
-  if (!Object.hasOwn) Object.hasOwn = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
-
   var errors = [];
   window.addEventListener('error', function (e) { errors.push(e.message || 'error al cargar un archivo'); }, true);
   window.addEventListener('unhandledrejection', function (e) { errors.push(String(e.reason)); });

@@ -4,7 +4,7 @@
   "version": "0.6.0",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.js --bundle --format=esm --minify --target=chrome90 --outfile=../app/assets/www/app.bundle.js && mkdir -p ../app/assets/www/vendor && cp node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs ../app/assets/www/vendor/ && cp -r node_modules/pdfjs-dist/cmaps node_modules/pdfjs-dist/standard_fonts node_modules/pdfjs-dist/wasm ../app/assets/www/vendor/ && cp node_modules/pdfjs-dist/LICENSE ../app/assets/www/vendor/LICENSE-pdfjs.txt && mkdir -p ../app/assets/www/vendor/katex && cp node_modules/katex/dist/katex.min.css ../app/assets/www/vendor/katex/ && cp -r node_modules/katex/dist/fonts ../app/assets/www/vendor/katex/ && cp node_modules/katex/LICENSE ../app/assets/www/vendor/LICENSE-katex.txt"
+    "build": "esbuild src/main.js --bundle --format=esm --minify --target=chrome90 --outfile=../app/assets/www/app.bundle.js && mkdir -p ../app/assets/www/vendor && cat ../app/assets/www/polyfills.js node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs > ../app/assets/www/vendor/pdf.worker.min.mjs && cp -r node_modules/pdfjs-dist/cmaps node_modules/pdfjs-dist/standard_fonts node_modules/pdfjs-dist/wasm ../app/assets/www/vendor/ && cp node_modules/pdfjs-dist/LICENSE ../app/assets/www/vendor/LICENSE-pdfjs.txt && mkdir -p ../app/assets/www/vendor/katex && cp node_modules/katex/dist/katex.min.css ../app/assets/www/vendor/katex/ && cp -r node_modules/katex/dist/fonts ../app/assets/www/vendor/katex/ && cp node_modules/katex/LICENSE ../app/assets/www/vendor/LICENSE-katex.txt"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
