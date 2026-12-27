@@ -35,6 +35,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1210, height: 700 } });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
+page.on('console', m => console.log('[consola]', m.text().slice(0, 300)));
 page.on('crash', () => console.log('La página se cerró por un fallo'));
 await page.addInitScript(OLD);
 
@@ -49,6 +50,8 @@ try {
   check(await page.evaluate(() => window.__latexLocal.view !== 'home'), 'crear proyecto abre el editor');
   await page.evaluate(() => window.__latexLocal.compile());
   await page.waitForFunction(() => window.__latexLocal.pdfPages > 0, null, { timeout: 300000 }).catch(() => {});
+  if (!await page.evaluate(() => window.__latexLocal.pdfPages > 0))
+    console.log('--- PANTALLA ---\n' + (await page.locator('body').innerText()).slice(-4000));
   check(await page.evaluate(() => window.__latexLocal.pdfPages > 0), 'compila y muestra el PDF');
   check(errors.length === 0, 'sin errores de JavaScript');
 } finally {

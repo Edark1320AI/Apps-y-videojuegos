@@ -55,6 +55,7 @@ jobs:
           node /tmp/pw/arranque-antiguo.mjs build/assets
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: latex-local-apk
           path: latex-local/dist/*.apk
