@@ -1,5 +1,6 @@
-// LaTeX Local v0.7 — zoom del PDF corregido, pestañas de proyectos, sin duplicados
-// redimensionables, barra rápida, editor de ecuaciones,
+// LaTeX Local v0.8 — interfaz estilo Overleaf (menú Archivo/Editar/Insertar/
+// Ver/Formato/Ayuda, barra de formato, Código/Visual) sin perder las
+// pestañas de proyectos, el zoom del PDF ni los paneles redimensionables.
 // herramientas, celular y tablet, compilación 100% local.
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState, Compartment } from '@codemirror/state';
@@ -120,6 +121,7 @@ const state = {
   projectModifiedAt: null,
   projects: [],
   openProjects: [], // ids de proyectos abiertos en pestañas del espacio de trabajo
+  editorMode: 'codigo', // 'codigo' | 'visual' (por proyecto, en su sesión)
   view: 'home',
   initialized: false,
   pendingImportContext: null,
@@ -340,6 +342,7 @@ function snapshotCurrentSession() {
     logText: $('log').textContent,
     compileStatus: $('statusCompile').textContent,
     compileStatusCls: $('statusCompile').className,
+    editorMode: state.editorMode,
   });
 }
 async function loadProjectRecord(rec, session = null) {
@@ -376,7 +379,9 @@ async function loadProjectRecord(rec, session = null) {
   renderErrors([]);
   $('statusCompile').textContent = session?.compileStatus || 'Listo';
   $('statusCompile').className = session?.compileStatusCls || 'status-item';
+  state.editorMode = session?.editorMode === 'visual' ? 'visual' : 'codigo';
   showInEditor(state.files.has(rec.activePath) ? rec.activePath : state.openTabs[0]);
+  applyEditorMode();
   renderTree();
   renderOutline();
   renderStats();
@@ -923,7 +928,7 @@ function updateCursorStatus(edState) {
   const pos = edState.selection.main.head;
   const line = edState.doc.lineAt(pos);
   $('statusCursor').textContent = `Ln ${line.number}, Col ${pos - line.from + 1}`;
-  updateQuickBarState(edState);
+  updateFormatBarState(edState);
 }
 function getEditorState(path) {
   if (!editorStates.has(path)) {
@@ -944,7 +949,7 @@ function showInEditor(path) {
   const host = $('editorHost'), preview = $('binaryPreview');
   if (f.kind === 'text') {
     preview.hidden = true;
-    host.style.display = '';
+    host.style.display = state.editorMode === 'visual' ? 'none' : '';
     if (!editorView) {
       editorView = new EditorView({ state: getEditorState(path), parent: host });
     } else {
@@ -954,6 +959,7 @@ function showInEditor(path) {
     $('statusLang').textContent = path.endsWith('.bib') ? 'BibTeX' : 'LaTeX';
   } else {
     host.style.display = 'none';
+    $('visualView').hidden = true;
     preview.hidden = false;
     const ext = extOf(path);
     let inner = `<div class="bin-name">${escapeHtml(path)}</div><div>${fmtSize(f.data.length)} · archivo binario del proyecto</div>`;
@@ -969,6 +975,7 @@ function showInEditor(path) {
   renderTabs();
   renderTree();
   renderBreadcrumb();
+  if (f.kind === 'text' && state.editorMode === 'visual') renderVisual();
   scheduleSave();
   scheduleStats();
 }
@@ -1859,7 +1866,7 @@ addEventListener('resize', () => {
 })();
 
 // ---------- Compilación ----------
-let runner = null, runnerInit = null, spanishFiles = null, lastPdf = null;
+let runner = null, runnerInit = null, spanishFiles = null, ieeeFiles = null, lastPdf = null;
 
 async function loadSpanish() {
   if (spanishFiles) return spanishFiles;
@@ -1871,6 +1878,21 @@ async function loadSpanish() {
     out.push({ path: name, content: await r.text() });
   }
   spanishFiles = out;
+  return out;
+}
+// IEEEtran no viene en texlive-extra (solo sus .bst): la clase oficial
+// de CTAN (LPPL) va como overlay local, igual que babel-spanish, y solo
+// se inyecta si el documento la usa.
+async function loadIeee() {
+  if (ieeeFiles) return ieeeFiles;
+  const out = [];
+  for (const name of ['IEEEtran.cls', 'IEEEtrantools.sty']) {
+    if (state.files.has(name)) continue;
+    const r = await fetch(`${ASSET_BASE}/texmf-local/${name}`);
+    if (!r.ok) throw new Error(`No se pudo cargar ${name} (${r.status})`);
+    out.push({ path: name, content: await r.text() });
+  }
+  ieeeFiles = out;
   return out;
 }
 async function ensureRunner() {
@@ -1960,6 +1982,9 @@ async function compile() {
     const useBiber = /\\usepackage(\[[^\]]*\])?\{biblatex\}|\\addbibresource/.test(allText);
     const useBibtex = !useBiber && /\\bibliography\{/.test(allText);
     const additionalFiles = [...await loadSpanish()];
+    if (/\\documentclass(\[[^\]]*\])?\{IEEEtran\}/.test(allText)) {
+      additionalFiles.push(...await loadIeee());
+    }
     for (const f of state.files.values()) {
       if (f.path === state.mainPath || baseOf(f.path) === '.gitkeep') continue;
       additionalFiles.push({ path: f.path, content: f.kind === 'text' ? f.text : f.data });
@@ -2093,6 +2118,7 @@ function ensureEditor() {
 // si contiene «§texto§», ese texto queda seleccionado.
 function insertSnippet(text) {
   if (!ensureEditor()) return false;
+  if (state.editorMode === 'visual') setEditorMode('codigo');
   const sel = editorView.state.selection.main;
   let insert = text;
   let cursorOffset = null, selectRange = null;
@@ -2250,6 +2276,16 @@ const INSERT_TOOLS = [
     run: () => insertSnippet('\\section{§Título§}\n') },
   { id: 'subseccion', label: 'Subsección', icon: '<path d="M6 6v12M18 6v12M6 12h12"/>',
     run: () => insertSnippet('\\subsection{§Título§}\n') },
+  { id: 'subsubseccion', label: 'Subsubsección', icon: '<path d="M7 7v10M17 7v10M7 12h10"/>',
+    run: () => insertSnippet('\\subsubsection{§Título§}\n') },
+  { id: 'titulo', label: 'Título del documento', icon: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+    run: () => insertSnippet('\\title{§Título del documento§}\n') },
+  { id: 'subrayado', label: 'Subrayado', icon: '<path d="M6 4v7a6 6 0 0 0 12 0V4M5 21h14"/>',
+    run: () => wrapSelection('\\underline{', '}') },
+  { id: 'etiqueta', label: 'Etiqueta \\label', icon: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.6"/>',
+    run: () => insertSnippet('\\label{§sec:etiqueta§}') },
+  { id: 'centrado', label: 'Centrado', icon: '<path d="M4 6h16M8 12h8M6 18h12"/>',
+    run: () => insertSnippet('\\begin{center}\n§Texto centrado§\n\\end{center}\n') },
   { id: 'negrita', label: 'Negrita', icon: '<path d="M7 4h7a4 4 0 0 1 0 8H7zM7 12h8a4 4 0 0 1 0 8H7z"/>',
     run: () => wrapSelection('\\textbf{', '}') },
   { id: 'cursiva', label: 'Cursiva', icon: '<path d="M14 4h5M5 20h5M15 4 9 20"/>',
@@ -2306,65 +2342,108 @@ const DOC_TOOLS = [
 ];
 
 
-// ---------- Barra rápida del editor ----------
-const QUICK_ACTIONS = [
+// ---------- Barra de formato estilo Overleaf ----------
+// Orden visual: deshacer/rehacer | estilo | B I U | tabla, Ω |
+// enlace, comentario, etiqueta, cita, referencia, imagen, listas |
+// (derecha) Código/Visual y buscar. Reemplaza a la barra rápida v0.5.
+const toolRun = id => () => INSERT_TOOLS.find(t => t.id === id)?.run();
+const FORMAT_ACTIONS = [
   { id: 'deshacer', label: 'Deshacer', title: 'Deshacer (Ctrl+Z)',
     icon: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
-    run: () => { if (ensureEditor()) { undo(editorView); editorView.focus(); } } },
+    run: () => { if (ensureEditor()) { setEditorMode('codigo'); undo(editorView); editorView.focus(); } } },
   { id: 'rehacer', label: 'Rehacer', title: 'Rehacer (Ctrl+Y)',
     icon: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
-    run: () => { if (ensureEditor()) { redo(editorView); editorView.focus(); } } },
+    run: () => { if (ensureEditor()) { setEditorMode('codigo'); redo(editorView); editorView.focus(); } } },
+  'sep', 'estilo', 'sep',
+  { id: 'negrita', label: 'Negrita', title: 'Negrita \\textbf (Ctrl+B)', glyph: 'B', glyphStyle: 'font-weight:800', tool: 'negrita' },
+  { id: 'cursiva', label: 'Cursiva', title: 'Cursiva \\textit (Ctrl+I)', glyph: 'I', glyphStyle: 'font-style:italic', tool: 'cursiva' },
+  { id: 'subrayado', label: 'Subrayar', title: 'Subrayado \\underline (Ctrl+U)', glyph: 'U', glyphStyle: 'text-decoration:underline', tool: 'subrayado' },
   'sep',
-  { id: 'negrita', label: 'Negrita', title: 'Negrita \\textbf (Ctrl+B)', tool: 'negrita' },
-  { id: 'cursiva', label: 'Cursiva', title: 'Cursiva \\textit (Ctrl+I)', tool: 'cursiva' },
-  { id: 'subrayado', label: 'Subrayar', title: 'Subrayado \\underline (Ctrl+U)',
-    icon: '<path d="M6 4v7a6 6 0 0 0 12 0V4M5 21h14"/>',
-    run: () => wrapSelection('\\underline{', '}') },
-  'sep',
-  { id: 'seccion', label: 'Sección', title: 'Insertar \\section', tool: 'seccion' },
-  { id: 'subseccion', label: 'Subsección', title: 'Insertar \\subsection', tool: 'subseccion' },
-  { id: 'lista', label: 'Lista', title: 'Lista con viñetas', tool: 'lista' },
-  { id: 'numerada', label: 'Numerada', title: 'Lista numerada', tool: 'numerada' },
-  'sep',
-  { id: 'ecuaciones', label: 'Ecuación', title: 'Editor visual de ecuaciones', tool: 'ecuaciones' },
-  { id: 'fraccion', label: 'Fracción', title: 'Insertar fracción', tool: 'fraccion' },
-  { id: 'figura', label: 'Figura', title: 'Insertar figura del proyecto', tool: 'figura' },
   { id: 'tabla', label: 'Tabla', title: 'Insertar tabla', tool: 'tabla' },
-  { id: 'cita', label: 'Cita', title: 'Insertar \\cite', tool: 'cita' },
-  { id: 'ref', label: 'Ref', title: 'Insertar \\ref', tool: 'ref' },
-  { id: 'enlace', label: 'Enlace', title: 'Insertar enlace \\href', tool: 'enlace' },
-  { id: 'nota', label: 'Nota', title: 'Nota al pie', tool: 'nota' },
+  { id: 'simbolos', label: 'Símbolos', title: 'Símbolos y editor visual de ecuaciones (Ω)', glyph: 'Ω',
+    run: () => openEquationEditor() },
   'sep',
-  { id: 'comentar', label: 'Comentar', title: 'Comentar / descomentar (Ctrl+/)',
-    icon: '<path d="M19 5 5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>',
-    run: () => { if (ensureEditor()) { toggleComment(editorView); editorView.focus(); } } },
-  { id: 'buscar', label: 'Buscar', title: 'Buscar y reemplazar (Ctrl+F)',
-    icon: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
-    run: () => { if (ensureEditor()) { openSearchPanel(editorView); editorView.focus(); } } },
+  { id: 'enlace', label: 'Enlace', title: 'Insertar enlace \\href', tool: 'enlace' },
+  { id: 'comentario', label: 'Comentar', title: 'Comentar / descomentar (Ctrl+/)',
+    icon: '<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/><path d="M8.5 11h7M8.5 14.5h4"/>',
+    run: () => { if (ensureEditor()) { setEditorMode('codigo'); toggleComment(editorView); editorView.focus(); } } },
+  { id: 'etiqueta', label: 'Etiqueta', title: 'Insertar etiqueta \\label', tool: 'etiqueta' },
+  { id: 'cita', label: 'Cita', title: 'Insertar cita \\cite', tool: 'cita' },
+  { id: 'ref', label: 'Ref', title: 'Insertar referencia \\ref', tool: 'ref' },
+  { id: 'figura', label: 'Imagen', title: 'Insertar imagen del proyecto', tool: 'figura' },
+  { id: 'lista', label: 'Viñetas', title: 'Lista con viñetas', tool: 'lista' },
+  { id: 'numerada', label: 'Numerada', title: 'Lista numerada', tool: 'numerada' },
 ];
-function buildQuickBar() {
-  const bar = $('quickBar');
+function buildFormatBar() {
+  const bar = $('formatBar');
   if (!bar) return;
   bar.innerHTML = '';
-  for (const action of QUICK_ACTIONS) {
+  for (const action of FORMAT_ACTIONS) {
     if (action === 'sep') {
       const sep = document.createElement('span');
       sep.className = 'qb-sep';
       bar.appendChild(sep);
       continue;
     }
+    if (action === 'estilo') {
+      const sel = document.createElement('select');
+      sel.id = 'styleSelect';
+      sel.title = 'Estilo de párrafo: título, sección…';
+      sel.setAttribute('aria-label', 'Estilo de párrafo');
+      sel.innerHTML = [
+        ['texto', 'Texto'], ['titulo', 'Título'], ['seccion', 'Sección'],
+        ['subseccion', 'Subsección'], ['subsubseccion', 'Subsubsección'],
+      ].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+      sel.addEventListener('change', () => {
+        const v = sel.value;
+        sel.value = 'texto';
+        if (v !== 'texto') toolRun(v)();
+      });
+      bar.appendChild(sel);
+      continue;
+    }
     const tool = action.tool ? INSERT_TOOLS.find(t => t.id === action.tool) : null;
     const btn = document.createElement('button');
-    btn.dataset.quick = action.id;
+    btn.dataset.format = action.id;
     btn.title = action.title || action.label;
     btn.setAttribute('aria-label', action.title || action.label);
-    btn.innerHTML = `<svg viewBox="0 0 24 24">${action.icon || tool?.icon || ''}</svg><span>${escapeHtml(action.label)}</span>`;
+    btn.innerHTML = (action.glyph
+      ? `<span class="fmt-glyph" style="${action.glyphStyle || ''}">${action.glyph}</span>`
+      : `<svg viewBox="0 0 24 24">${action.icon || tool?.icon || ''}</svg>`)
+      + `<span>${escapeHtml(action.label)}</span>`;
     btn.addEventListener('click', () => (action.run || tool?.run)?.());
     bar.appendChild(btn);
   }
+  const spacer = document.createElement('span');
+  spacer.className = 'fmt-spacer';
+  bar.appendChild(spacer);
+  const modeSwitch = document.createElement('div');
+  modeSwitch.className = 'mode-switch';
+  modeSwitch.setAttribute('role', 'group');
+  modeSwitch.setAttribute('aria-label', 'Modo del editor');
+  modeSwitch.innerHTML = `
+    <button data-mode="codigo" title="Editar el código LaTeX">Código</button>
+    <button data-mode="visual" title="Vista formateada de lectura: toca un bloque para ir a su código">Visual</button>`;
+  modeSwitch.querySelectorAll('[data-mode]').forEach(b =>
+    b.addEventListener('click', () => setEditorMode(b.dataset.mode)));
+  bar.appendChild(modeSwitch);
+  const search = document.createElement('button');
+  search.dataset.format = 'buscar';
+  search.title = 'Buscar y reemplazar en el archivo (Ctrl+F)';
+  search.setAttribute('aria-label', search.title);
+  search.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>Buscar</span>';
+  search.addEventListener('click', () => {
+    if (ensureEditor()) { setEditorMode('codigo'); openSearchPanel(editorView); editorView.focus(); }
+  });
+  bar.appendChild(search);
+  paintModeSwitch();
 }
-function updateQuickBarState(edState) {
-  const bar = $('quickBar');
+function paintModeSwitch() {
+  document.querySelectorAll('#formatBar [data-mode]').forEach(b =>
+    b.classList.toggle('active', b.dataset.mode === state.editorMode));
+}
+function updateFormatBarState(edState) {
+  const bar = $('formatBar');
   if (!bar || !edState) return;
   const pos = edState.selection.main.head;
   const before = edState.sliceDoc(Math.max(0, pos - 240), pos);
@@ -2374,9 +2453,421 @@ function updateQuickBarState(edState) {
     subrayado: /\\underline\{[^}]*$/.test(before),
   };
   for (const [id, on] of Object.entries(active)) {
-    bar.querySelector(`[data-quick="${id}"]`)?.classList.toggle('active', on);
+    bar.querySelector(`[data-format="${id}"]`)?.classList.toggle('active', on);
   }
 }
+
+// ---------- Modo Código / Visual ----------
+// Visual es una vista de lectura formateada y honesta: no es un editor
+// WYSIWYG. Tocar un bloque lleva al código en su línea; el documento
+// nunca se reescribe desde esta vista, así no se puede romper.
+function setEditorMode(mode) {
+  state.editorMode = mode === 'visual' ? 'visual' : 'codigo';
+  applyEditorMode();
+  if (isMobile() && state.view === 'editor') setMobileView('editor');
+}
+function applyEditorMode() {
+  paintModeSwitch();
+  const f = state.files.get(state.activePath);
+  const visual = state.editorMode === 'visual' && f?.kind === 'text';
+  $('visualView').hidden = !visual;
+  if (f?.kind === 'text') {
+    $('binaryPreview').hidden = true;
+    $('editorHost').style.display = visual ? 'none' : '';
+  }
+  if (visual) renderVisual();
+  else if (editorView) setTimeout(() => editorView.requestMeasure(), 40);
+}
+const VISUAL_ENVS = ['abstract', 'itemize', 'enumerate', 'equation', 'equation*',
+  'align', 'align*', 'displaymath', 'table', 'table*', 'figure', 'figure*',
+  'tcolorbox', 'lstlisting', 'verbatim', 'center', 'quote', 'IEEEkeywords'];
+function visualInline(text) {
+  // Matemáticas primero (marcadores), luego formato simple.
+  const maths = [];
+  let s = String(text)
+    .replace(/\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g, '[Figura TikZ — toca para ver el código]')
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => `\u0001${maths.push(m) - 1}\u0002`)
+    .replace(/\$([^$\n]+)\$/g, (_, m) => `\u0001${maths.push(m) - 1}\u0002`)
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `\u0001${maths.push(m) - 1}\u0002`);
+  s = escapeHtml(s);
+  const arg = (cmd, open, close) => {
+    s = s.replace(new RegExp('\\\\' + cmd + '\\{([^{}]*)\\}', 'g'), open + '$1' + close);
+  };
+  arg('textbf', '<b>', '</b>');
+  arg('textit', '<i>', '</i>');
+  arg('emph', '<i>', '</i>');
+  arg('underline', '<u>', '</u>');
+  arg('texttt', '<code>', '</code>');
+  arg('textsc', '<span style="font-variant:small-caps">', '</span>');
+  arg('footnote', ' <small>(', ')</small>');
+  s = s.replace(/\\href\{[^{}]*\}\{([^{}]*)\}/g, '<span class="visual-cite">$1</span>');
+  s = s.replace(/\\cite\{([^{}]*)\}/g, '<span class="visual-cite">[$1]</span>');
+  s = s.replace(/\\(?:eqref|ref|pageref)\{([^{}]*)\}/g, '<span class="visual-cite">§$1</span>');
+  s = s.replace(/\\label\{[^{}]*\}/g, '');
+  s = s.replace(/\\\\(?:\[[^\]]*\])?/g, '<br>');
+  s = s.replace(/\\LaTeX\{\}/g, 'LaTeX').replace(/\\TeX\{\}/g, 'TeX');
+  s = s.replace(/\\([%&#$_])/g, '$1').replace(/~/g, ' ');
+  s = s.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{([^{}]*)\})?/g, '$1');
+  s = s.replace(/[{}]/g, '');
+  s = s.replace(/\u0001(\d+)\u0002/g, (_, i) => {
+    try { return katex.renderToString(maths[Number(i)], { throwOnError: true }); }
+    catch { return escapeHtml('$' + maths[Number(i)] + '$'); }
+  });
+  return s.trim();
+}
+function visualBlocks(src) {
+  const lines = src.split('\n');
+  const blocks = [];
+  const beginIdx = lines.findIndex(l => /\\begin\{document\}/.test(l));
+  const head = beginIdx >= 0 ? lines.slice(0, beginIdx).join('\n') : '';
+  const braced = cmd => {
+    const at = head.indexOf('\\' + cmd + '{');
+    if (at < 0) return null;
+    let depth = 0;
+    for (let j = at + cmd.length + 1; j < head.length; j++) {
+      if (head[j] === '{') depth++;
+      else if (head[j] === '}' && --depth === 0) {
+        return head.slice(at + cmd.length + 2, j);
+      }
+    }
+    return null;
+  };
+  const titleText = braced('title');
+  const authorText = braced('author');
+  if (titleText) blocks.push({ kind: 'title', line: 1, text: titleText });
+  if (authorText) blocks.push({ kind: 'author', line: 1, text: authorText.split('\\thanks')[0] });
+  let i = beginIdx >= 0 ? beginIdx + 1 : 0;
+  let para = [], paraLine = 0;
+  const flush = () => {
+    const text = para.join(' ').trim();
+    if (text && !/^\\(maketitle|tableofcontents|bibliography|bibliographystyle|printbibliography|newpage|clearpage|appendix)\b/.test(text)) {
+      blocks.push({ kind: 'p', line: paraLine, text });
+    }
+    para = [];
+  };
+  while (i < lines.length) {
+    const raw = lines[i];
+    const line = raw.replace(/(^|[^\\])%.*$/, '$1').trim();
+    const lineNo = i + 1;
+    i++;
+    if (/\\end\{document\}/.test(line)) break;
+    if (!line) { flush(); continue; }
+    const sec = line.match(/^\\(part|chapter|section|subsection|subsubsection)\*?\{(.*)\}\s*$/);
+    if (sec) {
+      flush();
+      const level = { part: 1, chapter: 1, section: 1, subsection: 2, subsubsection: 3 }[sec[1]];
+      blocks.push({ kind: 'h' + level, line: lineNo, text: sec[2] });
+      continue;
+    }
+    const env = line.match(/^\\begin\{([a-zA-Z*]+)\}/);
+    if (env && VISUAL_ENVS.includes(env[1])) {
+      flush();
+      const body = [];
+      const endRe = new RegExp('\\\\end\\{' + env[1].replace('*', '\\*') + '\\}');
+      while (i < lines.length && !endRe.test(lines[i])) { body.push(lines[i]); i++; }
+      i++; // línea \end
+      blocks.push({ kind: 'env:' + env[1].replace('*', ''), line: lineNo, text: body.join('\n') });
+      continue;
+    }
+    if (/^\\\[|^\$\$/.test(line)) {
+      flush();
+      const body = [line.replace(/^\\\[|^\$\$/, '')];
+      while (i < lines.length && !/\\\]|\$\$/.test(lines[i])) { body.push(lines[i]); i++; }
+      i++;
+      blocks.push({ kind: 'env:equation', line: lineNo, text: body.join('\n') });
+      continue;
+    }
+    if (!para.length) paraLine = lineNo;
+    para.push(line);
+  }
+  flush();
+  return blocks;
+}
+function renderVisualBlock(b) {
+  const el = document.createElement('div');
+  el.className = 'visual-block';
+  el.dataset.line = b.line;
+  el.title = `Ir al código (línea ${b.line})`;
+  const inline = visualInline(b.text);
+  switch (b.kind) {
+    case 'title': el.innerHTML = `<div class="visual-title">${inline}</div>`; break;
+    case 'author': el.innerHTML = `<div class="visual-author">${inline}</div>`; break;
+    case 'h1': el.innerHTML = `<div class="visual-h1">${inline}</div>`; break;
+    case 'h2': el.innerHTML = `<div class="visual-h2">${inline}</div>`; break;
+    case 'h3': el.innerHTML = `<div class="visual-h3">${inline}</div>`; break;
+    case 'env:abstract':
+      el.innerHTML = `<div class="visual-abstract"><b>Resumen</b>${inline}</div>`; break;
+    case 'env:IEEEkeywords':
+      el.innerHTML = `<div class="visual-abstract"><b>Palabras clave</b>${inline}</div>`; break;
+    case 'env:itemize': case 'env:enumerate': {
+      const tag = b.kind === 'env:itemize' ? 'ul' : 'ol';
+      const items = b.text.split(/\\item\b/).slice(1)
+        .map(x => `<li>${visualInline(x)}</li>`).join('');
+      el.innerHTML = `<${tag}>${items}</${tag}>`;
+      break;
+    }
+    case 'env:equation': case 'env:align': case 'env:displaymath': {
+      let html;
+      try {
+        html = katex.renderToString(
+          b.text.replace(/\\label\{[^{}]*\}/g, '').trim(),
+          { displayMode: true, throwOnError: true });
+      } catch { html = `<code>${escapeHtml(b.text.trim())}</code>`; }
+      el.innerHTML = `<div class="visual-math">${html}</div>`;
+      break;
+    }
+    case 'env:table': {
+      const cap = b.text.match(/\\caption\{([^{}]*)\}/);
+      const tab = b.text.match(/\\begin\{tabular\}(?:\{[^{}]*\})?([\s\S]*?)\\end\{tabular\}/);
+      let rows = '';
+      if (tab) {
+        rows = tab[1].split(/\\\\/).map(r => r.replace(/\\(toprule|midrule|bottomrule|hline)/g, '').trim())
+          .filter(Boolean)
+          .map(r => '<tr>' + r.split('&').map(c => `<td>${visualInline(c)}</td>`).join('') + '</tr>')
+          .join('');
+      }
+      el.innerHTML = (cap ? `<div class="visual-center"><b>${visualInline(cap[1])}</b></div>` : '')
+        + (rows ? `<table>${rows}</table>` : `<p>${inline}</p>`);
+      break;
+    }
+    case 'env:figure': {
+      const cap = b.text.match(/\\caption\{([^{}]*)\}/);
+      const img = b.text.match(/\\includegraphics(?:\[[^\]]*\])?\{([^{}]+)\}/);
+      let imgHtml = '';
+      if (img) {
+        const path = [...state.files.keys()].find(p =>
+          p === img[1] || p.replace(/\.[^.]+$/, '') === img[1]);
+        const f = path && state.files.get(path);
+        if (f && f.kind === 'binary' && isImagePath(path)) {
+          imgHtml = `<img src="${thumbUrl(path, f.data)}" alt="">`;
+        }
+      }
+      el.innerHTML = `<div class="visual-figure">${imgHtml}`
+        + (cap ? `<div>${visualInline(cap[1])}</div>` : '<div>Figura</div>') + '</div>';
+      break;
+    }
+    case 'env:tcolorbox': case 'env:quote':
+      el.innerHTML = `<div class="visual-box">${inline}</div>`; break;
+    case 'env:lstlisting': case 'env:verbatim':
+      el.innerHTML = `<pre>${escapeHtml(b.text.replace(/^\[[^\]]*\]\n?/, ''))}</pre>`; break;
+    case 'env:center':
+      el.innerHTML = `<p class="visual-center">${inline}</p>`; break;
+    default:
+      if (inline) el.innerHTML = `<p>${inline}</p>`;
+  }
+  if (!el.innerHTML) return null;
+  el.addEventListener('click', () => {
+    setEditorMode('codigo');
+    gotoLine(b.line);
+  });
+  return el;
+}
+function renderVisual() {
+  const host = $('visualView');
+  const f = state.files.get(state.activePath);
+  if (!f || f.kind !== 'text') return;
+  if (editorView && state.activePath) f.text = editorView.state.doc.toString();
+  host.innerHTML = '';
+  const note = document.createElement('div');
+  note.className = 'visual-note';
+  note.textContent = 'Vista Visual de lectura: toca cualquier bloque para ir a su código. '
+    + 'Para escribir, usa el modo Código; el PDF final es el de Compilar.';
+  host.appendChild(note);
+  const doc = document.createElement('div');
+  doc.className = 'visual-doc';
+  if (!state.activePath.endsWith('.tex')) {
+    doc.innerHTML = `<pre>${escapeHtml(f.text)}</pre>`;
+  } else {
+    for (const b of visualBlocks(f.text)) {
+      const el = renderVisualBlock(b);
+      if (el) doc.appendChild(el);
+    }
+    if (!doc.children.length) {
+      doc.innerHTML = '<p>Este documento todavía no tiene contenido que mostrar.</p>';
+    }
+  }
+  host.appendChild(doc);
+}
+
+// ---------- Menú superior estilo Overleaf ----------
+let openMenuName = null;
+function closeMenus() {
+  document.querySelector('.menu-dropdown')?.remove();
+  document.querySelectorAll('#menubar .menu-btn').forEach(b => b.classList.remove('open'));
+  openMenuName = null;
+}
+function menuDefs() {
+  const tool = id => INSERT_TOOLS.find(t => t.id === id);
+  const ins = id => ({ label: tool(id).label.replace(/…$/, ''), run: tool(id).run });
+  const doc = id => DOC_TOOLS.find(t => t.id === id);
+  const needProject = run => () => {
+    if (!state.projectId) { toast('Crea o abre un proyecto primero', true); goHome(); return; }
+    run();
+  };
+  return [
+    ['Archivo', [
+      { label: 'Nuevo proyecto…', run: async () => {
+          const name = await modalPrompt({ title: 'Nuevo proyecto', value: 'Mi proyecto', okLabel: 'Crear' });
+          if (name) await newBlankProject(name);
+        } },
+      { label: 'Nuevo desde plantilla…', run: async () => {
+          const chosen = await choiceSheet('Plantillas', 'Elige una plantilla para el proyecto nuevo:',
+            TEMPLATES.map(t => ({ label: t.name, hint: t.desc, value: t.id })));
+          const tpl = TEMPLATES.find(t => t.id === chosen);
+          if (tpl) await createFromTemplate(tpl);
+        } },
+      { label: 'Abrir / importar archivos…', run: pickFiles },
+      '-',
+      { label: 'Guardar proyecto', hint: 'Ctrl+S', run: needProject(() => { saveProject(); toast('Proyecto guardado en el dispositivo'); }) },
+      { label: 'Exportar proyecto como .zip', run: needProject(exportZip) },
+      { label: 'Descargar PDF', run: needProject(() => {
+          if (lastPdf?.length) saveBytes(`${state.projectName || 'documento'}.pdf`, 'application/pdf', lastPdf);
+          else toast('Compila primero para generar el PDF', true);
+        }) },
+      { label: 'Descargar archivo actual', run: needProject(() => saveFileCopy(state.activePath)) },
+      '-',
+      { label: 'Nuevo archivo…', run: needProject(() => newFile()) },
+      { label: 'Cerrar pestaña de archivo', run: needProject(() => closeTab(state.activePath)) },
+      { label: 'Cerrar pestaña de proyecto', run: needProject(() => closeWorkspaceTab(state.projectId)) },
+      '-',
+      { label: 'Ir a la pantalla de inicio', run: goHome },
+    ]],
+    ['Editar', [
+      { label: 'Deshacer', hint: 'Ctrl+Z', run: () => { if (ensureEditor()) { setEditorMode('codigo'); undo(editorView); editorView.focus(); } } },
+      { label: 'Rehacer', hint: 'Ctrl+Y', run: () => { if (ensureEditor()) { setEditorMode('codigo'); redo(editorView); editorView.focus(); } } },
+      '-',
+      { label: 'Buscar y reemplazar en el archivo', hint: 'Ctrl+F',
+        run: () => { if (ensureEditor()) { setEditorMode('codigo'); openSearchPanel(editorView); editorView.focus(); } } },
+      { label: 'Buscar en todo el proyecto', hint: 'Ctrl+Shift+F',
+        run: () => { showSideView('search'); if (isMobile()) setMobileView('archivos'); $('searchInput').focus(); } },
+      '-',
+      { label: 'Comentar / descomentar', hint: 'Ctrl+/', run: doc('comentar').run },
+      { label: 'Duplicar línea', hint: 'Alt+Shift+↓', run: doc('duplicar').run },
+      { label: 'Formatear sangría', run: formatIndent },
+      { label: 'Ir a línea…', run: doc('ir-linea').run },
+      '-',
+      { label: 'Paleta de comandos', hint: 'Ctrl+K', run: openPalette },
+    ]],
+    ['Insertar', [
+      ins('seccion'), ins('subseccion'), ins('subsubseccion'), ins('titulo'),
+      '-',
+      { label: 'Ecuación visual…', run: openEquationEditor },
+      ins('ecuacion'), ins('fraccion'), ins('matriz'),
+      '-',
+      ins('tabla'), ins('figura'), ins('lista'), ins('numerada'),
+      '-',
+      ins('enlace'), ins('cita'), ins('ref'), ins('etiqueta'), ins('nota'),
+      '-',
+      ins('caja'), ins('tikz'), ins('codigo'),
+    ]],
+    ['Ver', [
+      { label: 'Modo Código', check: () => state.editorMode === 'codigo', run: () => setEditorMode('codigo') },
+      { label: 'Modo Visual', check: () => state.editorMode === 'visual', run: () => setEditorMode('visual') },
+      '-',
+      { label: 'Explorador de archivos', run: () => { showSideView('explorer'); if (isMobile()) setMobileView('archivos'); } },
+      { label: 'Herramientas y símbolos', run: () => { showSideView('tools'); if (isMobile()) setMobileView('herramientas'); } },
+      { label: 'Esquema del documento', run: () => { showSideView('outline'); renderOutline(); if (isMobile()) setMobileView('herramientas'); } },
+      { label: 'Temas…', run: () => { showSideView('themes'); if (isMobile()) setMobileView('ajustes'); } },
+      { label: 'Ajustes', run: () => { showSideView('settings'); if (isMobile()) setMobileView('ajustes'); } },
+      '-',
+      { label: 'Registro de compilación', hint: 'Ctrl+J', run: () => showLog($('logPanel').hidden) },
+      { label: 'Solo editor', check: () => state.layout === 'editor', run: () => setLayout('editor') },
+      { label: 'Editor y PDF', check: () => state.layout === 'split', run: () => setLayout('split') },
+      { label: 'Solo PDF', check: () => state.layout === 'pdf', run: () => setLayout('pdf') },
+      '-',
+      { label: 'Zoom del editor: más grande', run: () => setEditorFont(state.fontSize + 1) },
+      { label: 'Zoom del editor: más pequeño', run: () => setEditorFont(state.fontSize - 1) },
+      '-',
+      { label: 'Motor: pdfLaTeX', check: () => state.engine === 'pdflatex', run: () => setEngine('pdflatex') },
+      { label: 'Motor: XeLaTeX', check: () => state.engine === 'xelatex', run: () => setEngine('xelatex') },
+      { label: 'Motor: LuaLaTeX', check: () => state.engine === 'lualatex', run: () => setEngine('lualatex') },
+    ]],
+    ['Formato', [
+      ins('negrita'), ins('cursiva'), ins('subrayado'),
+      '-',
+      ins('titulo'), ins('seccion'), ins('subseccion'), ins('subsubseccion'),
+      '-',
+      ins('lista'), ins('numerada'), ins('centrado'),
+    ]],
+    ['Ayuda', [
+      { label: 'Atajos de teclado', run: openShortcuts },
+      { label: 'Contar palabras', run: () => toast(statsText()) },
+      '-',
+      { label: 'Acerca de LaTeX Local', run: openAbout },
+    ]],
+  ];
+}
+function setEditorFont(px) {
+  state.fontSize = Math.min(22, Math.max(11, px));
+  $('fontSize').value = state.fontSize;
+  $('fontSizeVal').textContent = state.fontSize + ' px';
+  applyEditorSettings();
+  scheduleSave();
+}
+function openAbout() {
+  openSheet('Acerca de LaTeX Local', body => {
+    const p = document.createElement('p');
+    p.className = 'sheet-note';
+    p.innerHTML = '<b>LaTeX Local v0.8</b> — editor y compilador de LaTeX '
+      + 'tipo Overleaf, pero 100 % local en este dispositivo: sin servidor, '
+      + 'sin cuenta y sin internet.<br><br>'
+      + 'Motor TeX Live 2026 extra (BusyTeX/WebAssembly): pdfLaTeX, XeLaTeX, '
+      + 'LuaLaTeX, BibTeX y Biber, con babel en español y la clase IEEEtran '
+      + 'incluidas. 34 temas, editor visual de ecuaciones, catálogo de '
+      + 'símbolos y pestañas para varios proyectos a la vez.<br><br>'
+      + 'La vista <b>Visual</b> es de lectura: toca un bloque para ir a su '
+      + 'código. El resultado final es el PDF de <b>Compilar</b>.';
+    body.appendChild(p);
+    sheetActions(body, [{ label: 'Cerrar', primary: true, action: closeSheet }]);
+  });
+}
+function openMenu(name, btn) {
+  if (openMenuName === name) { closeMenus(); return; }
+  closeMenus();
+  openMenuName = name;
+  btn.classList.add('open');
+  const items = menuDefs().find(([n]) => n === name)[1];
+  const dd = document.createElement('div');
+  dd.className = 'menu-dropdown';
+  dd.dataset.menu = name;
+  for (const item of items) {
+    if (item === '-') { dd.appendChild(document.createElement('hr')); continue; }
+    const b = document.createElement('button');
+    b.dataset.menuItem = item.label;
+    b.innerHTML = `<span class="menu-check">${item.check?.() ? '✓' : ''}</span>`
+      + `<span>${escapeHtml(item.label)}</span>`
+      + (item.hint ? `<small>${escapeHtml(item.hint)}</small>` : '');
+    b.addEventListener('click', () => { closeMenus(); item.run(); });
+    dd.appendChild(b);
+  }
+  document.body.appendChild(dd);
+  const r = btn.getBoundingClientRect();
+  dd.style.top = (r.bottom + 4) + 'px';
+  dd.style.left = Math.max(6, Math.min(r.left, innerWidth - dd.offsetWidth - 6)) + 'px';
+}
+function buildMenuBar() {
+  const bar = $('menubar');
+  if (!bar) return;
+  bar.innerHTML = '';
+  for (const [name] of menuDefs()) {
+    const btn = document.createElement('button');
+    btn.className = 'menu-btn';
+    btn.dataset.menu = name;
+    btn.textContent = name;
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.addEventListener('click', e => { e.stopPropagation(); openMenu(name, btn); });
+    btn.addEventListener('pointerenter', () => {
+      if (openMenuName && openMenuName !== name) openMenu(name, btn);
+    });
+    bar.appendChild(btn);
+  }
+}
+document.addEventListener('click', e => {
+  if (openMenuName && !e.target.closest('.menu-dropdown') && !e.target.closest('#menubar')) {
+    closeMenus();
+  }
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
 
 // ---------- Editor visual de ecuaciones (KaTeX local) ----------
 const EQ_TEMPLATES = [
@@ -3024,7 +3515,6 @@ $('paletteInput').addEventListener('keydown', e => {
   } else if (e.key === 'Escape') closePalette();
 });
 $('paletteBackdrop').addEventListener('click', e => { if (e.target === $('paletteBackdrop')) closePalette(); });
-$('paletteBtn').addEventListener('click', openPalette);
 
 // ---------- Vistas laterales y navegación móvil ----------
 const isMobile = () => innerWidth < 700;
@@ -3327,8 +3817,6 @@ $('tabSize').addEventListener('change', e => {
   applyEditorSettings(); scheduleSave();
 });
 $('searchInput').addEventListener('input', runSearch);
-$('importBtn').addEventListener('click', pickFiles);
-$('exportZipBtn').addEventListener('click', exportZip);
 $('newFileBtn').addEventListener('click', () => newFile());
 $('newFolderBtn').addEventListener('click', newFolder);
 $('projectName').addEventListener('input', e => {
@@ -3417,6 +3905,7 @@ const TEMPLATE_ICONS = {
   'cv': '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
   'examen': '<path d="M7 3h7l5 5v13H7z"/><path d="m10 14 2 2 4-4"/>',
   'tarea': '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  'articulo-ieee': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M6.5 8h2M6.5 12h2M15.5 8h2M15.5 12h2"/>',
   'en-blanco': '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',
 };
 function fmtDate(ts) {
@@ -3548,7 +4037,8 @@ document.querySelector('.brand').addEventListener('click', goHome);
   setLayout('split');
   applyLayoutSizes();
   buildTools();
-  buildQuickBar();
+  buildMenuBar();
+  buildFormatBar();
   renderThemeList();
   syncThemeSelect();
   renderOutline();
@@ -3567,7 +4057,9 @@ document.querySelector('.brand').addEventListener('click', goHome);
     setThemeById, applyTheme, importThemeXml, exportThemeXml, openCustomThemeEditor,
     insertSnippet, makeTable, makeMatrix, applyTemplate, openPalette, closePalette,
     renderOutline, documentStats, formatIndent, gotoLine,
-    openEquationEditor, buildQuickBar,
+    openEquationEditor, buildFormatBar, buildMenuBar,
+    setEditorMode, renderVisual,
+    get editorMode() { return state.editorMode; },
     goHome, enterEditor, openProject, createFromTemplate, newBlankProject,
     closeWorkspaceTab, renderWorkspaceTabs, openShortcuts,
     get openProjects() { return [...state.openProjects]; },

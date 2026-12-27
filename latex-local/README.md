@@ -1,6 +1,6 @@
-# LaTeX Local v0.7 para Android
+# LaTeX Local v0.8 para Android
 
-**v0.7:** zoom del PDF rehecho y centrado, sin botones duplicados y pestañas tipo VS Code para varios proyectos a la vez. Los APK se compilan con GitHub Actions firmados con la llave fija y están en Releases. Notas: [docs/notas-v0.7.md](docs/notas-v0.7.md).
+**v0.8:** interfaz estilo Overleaf con menú Archivo/Editar/Insertar/Ver/Formato/Ayuda, barra de formato con atajos, conmutador Código/Visual y plantilla Artículo IEEE, sin perder las pestañas de proyectos. Los APK se compilan con GitHub Actions firmados con la llave fija y están en Releases. Notas: [docs/notas-v0.8.md](docs/notas-v0.8.md).
 
 Editor y compilador de LaTeX **100 % local** en tu celular o tablet Android, estilo Overleaf/VS Code, pero **sin servidor y sin internet**: todo compila en el dispositivo. La app ni siquiera tiene permiso de INTERNET.
 

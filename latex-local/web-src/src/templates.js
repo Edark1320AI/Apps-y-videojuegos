@@ -627,6 +627,110 @@ Páginas & \ldots\\
     },
   },
   {
+    id: 'articulo-ieee', name: 'Artículo IEEE', featured: true,
+    desc: 'Formato journal IEEEtran a dos columnas, con babel en español, ecuaciones, tabla booktabs y referencias estilo IEEE.',
+    files: {
+      'main.tex': String.raw`\documentclass[journal]{IEEEtran}
+
+% ================= PAQUETES =================
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{geometry}
+
+% ================= TÍTULO Y AUTORES =================
+\title{%
+  {\small Universidad Autónoma del Estado de México\\
+  Facultad de Ciencias\\
+  Licenciatura en Física\\[6pt]}
+  Título del artículo en formato IEEE}
+
+\author{Nombre Apellido,~\IEEEmembership{Estudiante}
+\thanks{Manuscrito recibido el \today. Facultad de Ciencias,
+Universidad Autónoma del Estado de México.}}
+
+\markboth{Revista de Ejemplo, Vol.~1, Núm.~1, 2026}%
+{Apellido: Título del artículo en formato IEEE}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Resumen breve del trabajo: el problema estudiado, el método empleado y
+el resultado principal, en unas 150 palabras. Este documento usa la
+clase \texttt{IEEEtran} en modo \texttt{journal} (dos columnas) y se
+compiló 100\,\% en el dispositivo, sin internet.
+\end{abstract}
+
+\begin{IEEEkeywords}
+palabra clave uno, palabra clave dos, física, formato IEEE
+\end{IEEEkeywords}
+
+\section{Introducción}
+\IEEEPARstart{E}{n} esta sección se presenta el contexto del problema,
+su importancia y el objetivo del trabajo, citando la literatura
+previa \cite{knuth1984,ejemplo2026}. Acentos y signos: á é í ó ú ñ ¡¿
+
+\section{Marco teórico}
+La ecuación de onda en una dimensión es
+\begin{equation}
+  \frac{\partial^2 u}{\partial x^2}
+  = \frac{1}{v^2}\,\frac{\partial^2 u}{\partial t^2},
+  \label{eq:onda}
+\end{equation}
+donde $v$ es la velocidad de propagación. La energía total del sistema
+se escribe como
+\begin{equation}
+  E = \sum_{i=1}^{n} \frac{1}{2} m_i v_i^2 + U,
+  \label{eq:energia}
+\end{equation}
+y el conjunto de los números reales se denota $\mathbb{R}$.
+
+\section{Metodología}
+Describe aquí el procedimiento experimental o numérico, los
+instrumentos y las condiciones de medición. La Tabla~\ref{tab:datos}
+resume los valores obtenidos.
+
+\begin{table}[!t]
+  \caption{Resultados de ejemplo}
+  \label{tab:datos}
+  \centering
+  \begin{tabular}{lcr}
+    \toprule
+    Magnitud & Símbolo & Valor \\
+    \midrule
+    Velocidad & $v$ & $3.0\times10^{8}$ m/s \\
+    Energía   & $E$ & $1.6\times10^{-19}$ J \\
+    Frecuencia & $f$ & $5.0\times10^{14}$ Hz \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Resultados y discusión}
+Comenta los resultados de la Tabla~\ref{tab:datos} y compáralos con
+lo esperado según la ecuación~\eqref{eq:onda}. Explica las posibles
+fuentes de error y su magnitud.
+
+\section{Conclusiones}
+Resume las conclusiones principales y el trabajo futuro.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
+`,
+      'refs.bib': BIB,
+    },
+  },
+  {
     id: 'en-blanco', name: 'Documento en blanco', featured: true,
     desc: 'Documento mínimo en español, listo para escribir desde cero.',
     files: {
