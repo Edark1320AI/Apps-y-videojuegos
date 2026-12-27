@@ -1,6 +1,6 @@
-# LaTeX Local v0.6 para Android
+# LaTeX Local v0.7 para Android
 
-**v0.6:** arregla el arranque en dispositivos con Android System WebView antiguo. Los APK se compilan con GitHub Actions y están en Releases. Notas: [docs/notas-v0.6.md](docs/notas-v0.6.md).
+**v0.7:** zoom del PDF rehecho y centrado, sin botones duplicados y pestañas tipo VS Code para varios proyectos a la vez. Los APK se compilan con GitHub Actions firmados con la llave fija y están en Releases. Notas: [docs/notas-v0.7.md](docs/notas-v0.7.md).
 
 Editor y compilador de LaTeX **100 % local** en tu celular o tablet Android, estilo Overleaf/VS Code, pero **sin servidor y sin internet**: todo compila en el dispositivo. La app ni siquiera tiene permiso de INTERNET.
 

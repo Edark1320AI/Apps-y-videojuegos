@@ -56,8 +56,6 @@ input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-m
 .brand-name b{font-weight:700}
 .project-box{display:flex;align-items:center;gap:8px;min-width:0}
 #projectName{width:190px;font-size:14px;padding:8px 11px;border-radius:9px}
-#mainFileBadge{font-size:11px;color:var(--muted);background:var(--bg3);
-  border:1px solid var(--border-soft);padding:4px 9px;border-radius:20px;white-space:nowrap}
 .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
 .icon-btn{display:flex;align-items:center;gap:6px;padding:8px 12px;border-color:var(--border-soft);
   background:var(--bg3);font-size:13px;border-radius:9px}
@@ -268,7 +266,8 @@ body[data-layout=pdf] #editorPane,body[data-layout=pdf] #splitResizer{display:no
   touch-action:none;overscroll-behavior:contain;cursor:grab;-webkit-user-select:none;user-select:none}
 #pdfScroll.gesturing{cursor:grabbing}
 #pdfPages.gesture-transform{will-change:transform}
-#pdfPages{display:flex;flex-direction:column;align-items:center;gap:18px;padding:20px 14px 30px}
+#pdfPages{display:flex;flex-direction:column;align-items:center;gap:18px;padding:20px 14px 30px;
+  min-width:100%;box-sizing:border-box;margin:0 auto}
 .pdf-page{background:#fff;box-shadow:0 4px 22px var(--shadow);line-height:0;border-radius:3px;overflow:hidden}
 .pdf-page canvas{display:block}
 #pdfEmpty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
@@ -386,8 +385,7 @@ body[data-layout=pdf] #editorPane,body[data-layout=pdf] #splitResizer{display:no
   #sidebar{position:fixed;left:54px;top:var(--topbar-h);bottom:var(--status-h);z-index:45;
     width:min(330px,84vw);box-shadow:10px 0 34px var(--shadow);border-right:1px solid var(--border-soft)}
   #sidebarResizer{display:none}
-  #mainFileBadge{display:none}
-}
+  }
 @media (orientation:portrait) and (min-width:700px) and (max-width:1023px){
   body[data-layout=split] #splitArea{flex-direction:column}
   body[data-layout=split] #splitResizer{width:auto;height:14px;margin:-5px 0;cursor:row-resize}
@@ -399,7 +397,7 @@ body[data-layout=pdf] #editorPane,body[data-layout=pdf] #splitResizer{display:no
 /* ---------- Celular (<700px) ---------- */
 @media (max-width:699px){
   :root{--topbar-h:52px;--bottomnav-h:64px}
-  .brand-name,.hide-narrow,#mainFileBadge,.layout-switch,#paletteBtn{display:none!important}
+  .brand-name,.hide-narrow,.layout-switch,#paletteBtn{display:none!important}
   #topbar{gap:9px;padding:0 10px;padding-top:env(safe-area-inset-top)}
   .brand-mark{padding:5px 6px}
   #projectName{width:104px;padding:7px 9px;font-size:13px}
@@ -546,8 +544,6 @@ body[data-app-view=home] #exportZipBtn{display:none!important}
 #quickBar button:hover{color:var(--text-bright);background:var(--hover)}
 #quickBar button.active{color:var(--accent);background:var(--chip)}
 #quickBar .qb-sep{width:1px;height:30px;background:var(--border-soft);margin:0 5px;flex:none}
-#quickBar .qb-compile{color:var(--green-text);background:var(--green);font-weight:800}
-#quickBar .qb-compile:hover{background:var(--green-hover);color:var(--green-text)}
 
 /* ---------- Editor visual de ecuaciones ---------- */
 .eq-preview{min-height:96px;display:flex;align-items:center;justify-content:center;
@@ -597,3 +593,36 @@ details.symbol-group .symbol-row{padding:2px 10px 12px}
   border-radius:13px;padding:8px;background:var(--bg2);margin:8px 0}
 .catalog-scroll details.symbol-group{margin:6px 0}
 .eq-catalog-search{width:100%;margin:10px 0 2px;padding:10px 12px;border-radius:10px}
+
+/* ---------- Pestañas del espacio de trabajo (proyectos abiertos) ---------- */
+#workspaceBar{display:flex;align-items:stretch;gap:2px;background:var(--bg2);
+  border-bottom:1px solid var(--border-soft);overflow-x:auto;overflow-y:hidden;
+  min-height:38px;scrollbar-width:thin;flex:none}
+#workspaceBar::-webkit-scrollbar{height:4px}
+.ws-tab{display:flex;align-items:center;gap:7px;padding:0 6px 0 12px;height:38px;
+  color:var(--muted);cursor:pointer;white-space:nowrap;max-width:240px;
+  border-bottom:2px solid transparent;font-size:13.5px;user-select:none;-webkit-user-select:none}
+.ws-tab svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7}
+.ws-tab span{overflow:hidden;text-overflow:ellipsis}
+.ws-tab:hover{color:var(--text)}
+.ws-tab.active{color:var(--text-bright);background:var(--editor-bg);
+  border-bottom-color:var(--accent)}
+.ws-tab .ws-close{padding:3px 6px;font-size:12px;line-height:1;border-radius:5px;
+  color:inherit;background:none;border:none;cursor:pointer;min-height:28px}
+.ws-tab .ws-close:hover{background:var(--sel)}
+.ws-add{flex:none;width:38px;background:none;border:none;color:var(--muted);
+  font-size:19px;cursor:pointer}
+.ws-add:hover{color:var(--text-bright)}
+.tab.dragging{opacity:.45}
+.tab.drop-target{box-shadow:inset 2px 0 0 var(--accent)}
+.shortcuts-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.shortcuts-table td{padding:7px 8px;border-bottom:1px solid var(--border-soft);color:var(--text)}
+.shortcuts-table td:first-child{white-space:nowrap;width:42%}
+.shortcuts-table kbd{background:var(--bg3);border:1px solid var(--border);
+  border-bottom-width:2px;border-radius:6px;padding:2px 7px;
+  font-family:var(--font-mono);font-size:12px;color:var(--text-bright)}
+@media (max-width:699px){
+  #workspaceBar{min-height:46px}
+  .ws-tab{height:46px;max-width:170px}
+  .ws-add{width:46px}
+}

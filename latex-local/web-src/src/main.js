@@ -1,4 +1,4 @@
-// LaTeX Local v0.6 — zoom con dedos, 34 temas, paneles
+// LaTeX Local v0.7 — zoom del PDF corregido, pestañas de proyectos, sin duplicados
 // redimensionables, barra rápida, editor de ecuaciones,
 // herramientas, celular y tablet, compilación 100% local.
 import { EditorView, basicSetup } from 'codemirror';
@@ -119,11 +119,15 @@ const state = {
   projectCreatedAt: null,
   projectModifiedAt: null,
   projects: [],
+  openProjects: [], // ids de proyectos abiertos en pestañas del espacio de trabajo
   view: 'home',
   initialized: false,
   pendingImportContext: null,
 };
-const editorStates = new Map(); // path -> EditorState (conserva cursor/undo por archivo)
+let editorStates = new Map(); // path -> EditorState (conserva cursor/undo por archivo)
+// Sesión por proyecto abierto: estados del editor, PDF compilado y posición
+// del visor, para cambiar de pestaña de proyecto sin perder nada.
+const projectSessions = new Map(); // id -> {editorStates, pdfBytes, pdfState, logText}
 
 // ---------- Persistencia: múltiples proyectos (IndexedDB) + ajustes ----------
 // Cada proyecto es un registro completo en IndexedDB (texto y binarios,
@@ -161,6 +165,7 @@ function saveSettings() {
       themeId: state.themeId, customThemes: state.customThemes,
       fontSize: state.fontSize, wordWrap: state.wordWrap, tabSize: state.tabSize,
       lastProjectId: state.projectId, initialized: state.initialized,
+      openProjectIds: state.openProjects,
     }));
   } catch {}
 }
@@ -300,12 +305,44 @@ function resetPdfUi() {
   lastPdf = null;
   if (pdfViewer.doc) { try { pdfViewer.doc.destroy?.(); } catch {} pdfViewer.doc = null; }
   pdfViewer.pageCount = 0;
-  $('pdfPages').innerHTML = '';
+  pdfViewer.pageSizes = [];
+  pdfViewer.fitWidth = true;
+  pdfViewer.scale = 1;
+  const host = $('pdfPages');
+  host.innerHTML = '';
+  host.style.width = '';
+  host.style.transform = '';
+  $('pdfScroll').scrollLeft = 0;
+  $('pdfScroll').scrollTop = 0;
   $('pdfEmpty').style.display = '';
   $('pdfPageInfo').textContent = 'Sin PDF';
+  pdfViewer.updateZoomLabel(1);
   for (const id of ['savePdfBtn', 'openPdfBtn', 'sharePdfBtn']) $(id).disabled = true;
 }
-function loadProjectRecord(rec) {
+// Guarda en memoria la sesión del proyecto activo (editor, PDF y visor)
+// para restaurarla al volver a su pestaña.
+function snapshotCurrentSession() {
+  if (!state.projectId) return;
+  syncEditorText();
+  if (editorView && state.activePath && state.files.get(state.activePath)?.kind === 'text') {
+    editorStates.set(state.activePath, editorView.state);
+  }
+  const scroll = $('pdfScroll');
+  const prev = projectSessions.get(state.projectId);
+  const pdfState = scroll.clientWidth > 0 || !prev?.pdfState ? {
+      scale: pdfViewer.scale, fitWidth: pdfViewer.fitWidth,
+      scrollLeft: scroll.scrollLeft, scrollTop: scroll.scrollTop,
+    } : prev.pdfState;
+  projectSessions.set(state.projectId, {
+    editorStates,
+    pdfBytes: lastPdf,
+    pdfState,
+    logText: $('log').textContent,
+    compileStatus: $('statusCompile').textContent,
+    compileStatusCls: $('statusCompile').className,
+  });
+}
+async function loadProjectRecord(rec, session = null) {
   state.projectId = rec.id;
   state.projectName = rec.name;
   state.templateId = rec.templateId || null;
@@ -326,28 +363,120 @@ function loadProjectRecord(rec) {
   if (!state.files.has(state.mainPath)) {
     state.mainPath = [...state.files.keys()].find(p => p.endsWith('.tex')) || [...state.files.keys()][0];
   }
-  state.openTabs = (rec.openTabs || []).filter(p => state.files.has(p));
+  state.openTabs = [...new Set((rec.openTabs || []).filter(p => state.files.has(p)))];
   if (!state.openTabs.length) state.openTabs = [state.mainPath];
   state.activePath = null;
-  editorStates.clear();
+  editorStates = session?.editorStates || new Map();
   clearThumbCache();
   pendingTouch = false;
   $('projectName').value = state.projectName;
   setEngine(state.engine);
   resetPdfUi();
+  $('log').textContent = session?.logText || '';
+  renderErrors([]);
+  $('statusCompile').textContent = session?.compileStatus || 'Listo';
+  $('statusCompile').className = session?.compileStatusCls || 'status-item';
   showInEditor(state.files.has(rec.activePath) ? rec.activePath : state.openTabs[0]);
   renderTree();
   renderOutline();
   renderStats();
+  renderWorkspaceTabs();
   saveSettings();
+  if (session?.pdfBytes?.length) {
+    lastPdf = session.pdfBytes;
+    for (const id of ['savePdfBtn', 'openPdfBtn', 'sharePdfBtn']) $(id).disabled = false;
+    await pdfViewer.load(session.pdfBytes, { restore: session.pdfState });
+  }
+}
+// Activa un proyecto como pestaña del espacio de trabajo: guarda la sesión
+// del actual, añade la pestaña si no estaba y restaura la suya si existía.
+async function activateProjectRecord(rec) {
+  if (state.projectId && state.projectId !== rec.id) {
+    snapshotCurrentSession();
+    await saveProject();
+  }
+  if (!state.openProjects.includes(rec.id)) state.openProjects.push(rec.id);
+  await loadProjectRecord(rec, projectSessions.get(rec.id) || null);
 }
 async function openProject(id, { enter = true } = {}) {
-  if (state.projectId && state.projectId !== id) await saveProject();
+  if (id === state.projectId) { if (enter) enterEditor(); return true; }
   const rec = await idb.getProject(id);
-  if (!rec) { toast('Ese proyecto ya no existe', true); await refreshProjects(); renderHome(); return false; }
-  loadProjectRecord(rec);
+  if (!rec) {
+    state.openProjects = state.openProjects.filter(x => x !== id);
+    projectSessions.delete(id);
+    toast('Ese proyecto ya no existe', true);
+    await refreshProjects(); renderHome(); renderWorkspaceTabs();
+    return false;
+  }
+  await activateProjectRecord(rec);
   if (enter) enterEditor();
   return true;
+}
+// Cierra la pestaña de un proyecto (no borra el proyecto).
+async function closeWorkspaceTab(id) {
+  const i = state.openProjects.indexOf(id);
+  if (i < 0) return;
+  if (id === state.projectId) {
+    snapshotCurrentSession();
+    await saveProject();
+  }
+  state.openProjects.splice(i, 1);
+  projectSessions.delete(id);
+  if (id === state.projectId) {
+    const next = state.openProjects[Math.min(i, state.openProjects.length - 1)];
+    if (next) {
+      await openProject(next);
+    } else {
+      state.projectId = null;
+      saveSettings();
+      await goHome();
+    }
+  }
+  renderWorkspaceTabs();
+  saveSettings();
+}
+function renderWorkspaceTabs() {
+  const bar = $('workspaceBar');
+  if (!bar) return;
+  bar.innerHTML = '';
+  for (const id of state.openProjects) {
+    const meta = state.projects.find(p => p.id === id);
+    const name = id === state.projectId ? state.projectName : (meta?.name || 'Proyecto');
+    const tab = document.createElement('div');
+    tab.className = 'ws-tab' + (id === state.projectId ? ' active' : '');
+    tab.dataset.projectId = id;
+    tab.setAttribute('role', 'tab');
+    tab.title = name;
+    tab.innerHTML = `<svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg><span>${escapeHtml(name)}</span><button class="ws-close" title="Cerrar pestaña (el proyecto no se borra)">✕</button>`;
+    tab.addEventListener('click', e => {
+      if (e.target.closest('.ws-close')) { closeWorkspaceTab(id); return; }
+      if (id !== state.projectId) openProject(id);
+    });
+    tab.addEventListener('mousedown', e => {
+      if (e.button === 1) { e.preventDefault(); closeWorkspaceTab(id); }
+    });
+    tab.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      contextMenu(e, [
+        { label: 'Abrir', action: () => openProject(id) },
+        { label: 'Cerrar pestaña', action: () => closeWorkspaceTab(id) },
+        { label: 'Cerrar las demás pestañas', action: async () => {
+            for (const other of [...state.openProjects]) {
+              if (other !== id) await closeWorkspaceTab(other);
+            }
+            if (state.projectId !== id) await openProject(id);
+          } },
+      ]);
+    });
+    bar.appendChild(tab);
+  }
+  const add = document.createElement('button');
+  add.className = 'ws-add';
+  add.title = 'Abrir otro proyecto (inicio)';
+  add.textContent = '+';
+  add.addEventListener('click', goHome);
+  bar.appendChild(add);
+  bar.querySelector('.ws-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 async function createFromTemplate(template, { name } = {}) {
   if (state.projectId) await saveProject();
@@ -360,7 +489,7 @@ async function createFromTemplate(template, { name } = {}) {
     templateName: template.name, files, mainPath: 'main.tex',
     engine: state.engine || 'pdflatex',
   });
-  loadProjectRecord(rec);
+  await activateProjectRecord(rec);
   enterEditor();
   toast(`Proyecto «${rec.name}» creado desde la plantilla. Pulsa Compilar.`);
   return rec;
@@ -407,6 +536,7 @@ async function renameProject(id, newName) {
   await refreshProjects();
   renderHome();
   renderTree();
+  renderWorkspaceTabs();
   return true;
 }
 async function deleteProject(id, { confirm = true } = {}) {
@@ -420,14 +550,20 @@ async function deleteProject(id, { confirm = true } = {}) {
     if (!ok) return false;
   }
   await idb.delProject(id);
+  projectSessions.delete(id);
+  state.openProjects = state.openProjects.filter(x => x !== id);
   if (id === state.projectId) {
     // No guardar de vuelta el proyecto borrado.
     state.projectId = null;
     pendingTouch = false;
     clearTimeout(saveTimer);
+    const next = state.openProjects[0];
+    if (next) await openProject(next);
   }
   await refreshProjects();
   renderHome();
+  renderWorkspaceTabs();
+  saveSettings();
   toast('Proyecto borrado');
   return true;
 }
@@ -517,9 +653,13 @@ async function initProjects() {
   state.initialized = true;
   const lastId = settings.lastProjectId;
   const first = state.projects.find(p => p.id === lastId) || state.projects[0];
+  // Restaurar las pestañas de proyectos abiertas en la sesión anterior.
+  state.openProjects = [...new Set(settings.openProjectIds || [])]
+    .filter(id => state.projects.some(p => p.id === id));
+  if (first && !state.openProjects.includes(first.id)) state.openProjects.push(first.id);
   if (first) {
     const rec = await idb.getProject(first.id);
-    if (rec) loadProjectRecord(rec);
+    if (rec) await loadProjectRecord(rec);
   }
   saveSettings();
 }
@@ -833,32 +973,85 @@ function showInEditor(path) {
   scheduleStats();
 }
 function renderBreadcrumb() {
+  // Sin repetir el nombre del archivo (ya está en su pestaña): solo la
+  // carpeta, si la hay, y si es el archivo principal.
   const p = state.activePath || '';
-  const parts = p.split('/');
-  $('breadcrumb').innerHTML = parts.map((part, i) =>
-    i === parts.length - 1 ? `<b>${escapeHtml(part)}</b>` : escapeHtml(part)).join(' &nbsp;›&nbsp; ')
-    + (p === state.mainPath ? ' &nbsp;·&nbsp; <span style="color:var(--ok)">archivo principal</span>' : '');
-  $('mainFileBadge').textContent = state.mainPath;
+  const dir = dirOf(p);
+  const bits = [];
+  if (dir) bits.push(escapeHtml(dir.replaceAll('/', ' › ')));
+  if (p === state.mainPath) bits.push('<span style="color:var(--ok)">archivo principal</span>');
+  $('breadcrumb').innerHTML = bits.join(' &nbsp;·&nbsp; ');
+  $('breadcrumb').style.display = bits.length ? '' : 'none';
 }
 
 // ---------- Pestañas y árbol ----------
 function renderTabs() {
   const bar = $('tabbar');
   bar.innerHTML = '';
+  state.openTabs = [...new Set(state.openTabs)].filter(p => state.files.has(p));
   for (const path of state.openTabs) {
     const f = state.files.get(path);
-    if (!f) continue;
     const tab = document.createElement('div');
     tab.className = 'tab' + (path === state.activePath ? ' active' : '') + (f.dirty ? ' dirty' : '');
-    tab.title = path;
+    tab.title = path + (f.dirty ? ' · cambios sin guardar (autoguardado en curso)' : '');
+    tab.draggable = true;
+    tab.dataset.path = path;
     tab.innerHTML = `${fileIcon(path)}<span>${escapeHtml(baseOf(path))}</span><span class="dirty-dot"></span><button class="tab-close" title="Cerrar">✕</button>`;
     tab.addEventListener('click', e => {
       if (e.target.closest('.tab-close')) { closeTab(path); return; }
       showInEditor(path);
     });
     tab.addEventListener('mousedown', e => { if (e.button === 1) { e.preventDefault(); closeTab(path); } });
+    tab.addEventListener('contextmenu', e => { e.preventDefault(); tabMenu(e, path); });
+    tab.addEventListener('dragstart', e => {
+      e.dataTransfer.setData('text/plain', path);
+      e.dataTransfer.effectAllowed = 'move';
+      tab.classList.add('dragging');
+    });
+    tab.addEventListener('dragend', () => tab.classList.remove('dragging'));
+    tab.addEventListener('dragover', e => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      tab.classList.add('drop-target');
+    });
+    tab.addEventListener('dragleave', () => tab.classList.remove('drop-target'));
+    tab.addEventListener('drop', e => {
+      e.preventDefault();
+      tab.classList.remove('drop-target');
+      const from = e.dataTransfer.getData('text/plain');
+      const i = state.openTabs.indexOf(from);
+      const j = state.openTabs.indexOf(path);
+      if (i < 0 || j < 0 || i === j) return;
+      state.openTabs.splice(i, 1);
+      state.openTabs.splice(j, 0, from);
+      renderTabs();
+      scheduleSave();
+    });
     bar.appendChild(tab);
   }
+  bar.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function tabMenu(event, path) {
+  const items = [
+    { label: 'Cerrar', action: () => closeTab(path) },
+    { label: 'Cerrar las demás', action: () => {
+        state.openTabs = [path];
+        showInEditor(path);
+      } },
+    { label: 'Cerrar las de la derecha', action: () => {
+        const i = state.openTabs.indexOf(path);
+        state.openTabs = state.openTabs.slice(0, i + 1);
+        if (!state.openTabs.includes(state.activePath)) showInEditor(path);
+        else { renderTabs(); scheduleSave(); }
+      } },
+  ];
+  if (path.endsWith('.tex') && path !== state.mainPath) {
+    items.push('-', { label: 'Marcar como archivo principal', action: () => {
+      state.mainPath = path; renderTree(); renderBreadcrumb(); scheduleSave();
+      toast(`Archivo principal: ${path}`);
+    } });
+  }
+  contextMenu(event, items);
 }
 function closeTab(path) {
   const i = state.openTabs.indexOf(path);
@@ -1136,7 +1329,7 @@ async function importZipAsProject(zipName, data) {
     templateId: null, templateName: 'Importado (.zip)',
     files, mainPath: detectMainPath(files), engine: state.engine || 'pdflatex',
   });
-  loadProjectRecord(rec);
+  await activateProjectRecord(rec);
   enterEditor();
   toast(`Proyecto «${rec.name}» importado: ${Object.keys(files).length} archivo(s)`);
   return rec;
@@ -1155,7 +1348,7 @@ async function importLooseAsProject(list) {
     templateId: null, templateName: 'Importado',
     files, mainPath, engine: state.engine || 'pdflatex',
   });
-  loadProjectRecord(rec);
+  await activateProjectRecord(rec);
   enterEditor();
   toast(`Proyecto «${rec.name}» creado con ${Object.keys(files).length} archivo(s)`);
   return rec;
@@ -1324,14 +1517,75 @@ function gotoLine(lineNo) {
 }
 
 // ---------- Visor PDF (PDF.js en canvas, zoom con dedos) ----------
+// Geometría explícita: el contenedor de páginas tiene un ancho real
+// (max(ancho visible, página más ancha + márgenes)) y cada página se
+// centra dentro de ese ancho. Antes era flex con align-items:center sin
+// ancho propio: con zoom, la página desbordaba por la izquierda fuera
+// del área desplazable, el origen de coordenadas no coincidía con el
+// cálculo de foco y el PDF se recorría a la derecha sin poder centrarse
+// ni moverse. Ahora todo zoom se calcula mapeando el punto del documento
+// bajo el foco (página + fracción) a la nueva escala.
+const PDF_PAD_X = 14, PDF_PAD_TOP = 20, PDF_PAD_BOT = 30, PDF_GAP = 18;
 const pdfViewer = {
   doc: null, scale: 1, fitScale: 1, fitWidth: true,
   rendering: false, renderQueued: null, pageCount: 0,
+  pageSizes: [], // [{w,h}] a escala 1
   clampScale(s) { return Math.min(4, Math.max(0.3, s)); },
   updateZoomLabel(scale = this.scale) {
     $('zoomLabel').textContent = Math.round(scale * 100) + ' %';
   },
-  async load(bytes) {
+  // Geometría del contenido a una escala dada.
+  geometry(scale = this.scale) {
+    const scroll = $('pdfScroll');
+    const widths = this.pageSizes.map(s => s.w * scale);
+    const heights = this.pageSizes.map(s => s.h * scale);
+    const maxW = Math.max(0, ...widths);
+    const contentW = Math.max(scroll.clientWidth, Math.ceil(maxW) + PDF_PAD_X * 2);
+    const tops = [];
+    let y = PDF_PAD_TOP;
+    for (const h of heights) { tops.push(y); y += h + PDF_GAP; }
+    const contentH = this.pageSizes.length
+      ? y - PDF_GAP + PDF_PAD_BOT : scroll.clientHeight;
+    return {
+      scale, widths, heights, tops, contentW, contentH,
+      lefts: widths.map(w => (contentW - w) / 2),
+    };
+  },
+  // Punto del documento bajo un foco del visor (página y fracción 0..1).
+  docPointAt(focal, scale = this.scale, scrollPos = null) {
+    if (!this.pageSizes.length) return null;
+    const scroll = $('pdfScroll');
+    const sx = scrollPos ? scrollPos.left : scroll.scrollLeft;
+    const sy = scrollPos ? scrollPos.top : scroll.scrollTop;
+    const g = this.geometry(scale);
+    const cx = sx + focal.x, cy = sy + focal.y;
+    let page = 0;
+    for (let i = 0; i < g.tops.length; i++) {
+      if (cy >= g.tops[i] - PDF_GAP / 2) page = i;
+    }
+    return {
+      page,
+      fx: (cx - g.lefts[page]) / g.widths[page],
+      fy: (cy - g.tops[page]) / g.heights[page],
+    };
+  },
+  // Scroll necesario para que un punto del documento quede bajo el foco.
+  scrollForPoint(point, scale, focal) {
+    const g = this.geometry(scale);
+    const page = Math.min(point.page, g.tops.length - 1);
+    return {
+      left: g.lefts[page] + point.fx * g.widths[page] - focal.x,
+      top: g.tops[page] + point.fy * g.heights[page] - focal.y,
+    };
+  },
+  centerFocal() {
+    const scroll = $('pdfScroll');
+    return { x: scroll.clientWidth / 2, y: scroll.clientHeight / 2 };
+  },
+  async load(bytes, { preserve = false, restore = null } = {}) {
+    const prevPoint = preserve && this.doc
+      ? this.docPointAt(this.centerFocal()) : null;
+    const prevScale = this.scale, prevFit = this.fitWidth;
     if (this.doc) { try { await this.doc.destroy?.(); } catch {} }
     const data = bytes.slice(); // pdf.js se queda con el buffer
     this.doc = await pdfjsLib.getDocument({
@@ -1342,9 +1596,26 @@ const pdfViewer = {
       wasmUrl: new URL('vendor/wasm/', location.href).href,
     }).promise;
     this.pageCount = this.doc.numPages;
-    this.fitWidth = true;
+    this.pageSizes = [];
+    for (let i = 1; i <= this.pageCount; i++) {
+      const vp = (await this.doc.getPage(i)).getViewport({ scale: 1 });
+      this.pageSizes.push({ w: vp.width, h: vp.height });
+    }
     $('pdfEmpty').style.display = 'none';
-    await this.render();
+    if (restore) {
+      this.fitWidth = !!restore.fitWidth;
+      this.scale = this.clampScale(restore.scale || this.scale);
+      await this.render({ scroll: {
+        left: restore.scrollLeft || 0, top: restore.scrollTop || 0,
+      } });
+    } else if (preserve && prevPoint) {
+      this.fitWidth = prevFit;
+      this.scale = prevScale;
+      await this.render({ point: prevPoint, focal: this.centerFocal() });
+    } else {
+      this.fitWidth = true;
+      await this.render({ scroll: { left: 0, top: 0 } });
+    }
   },
   async render(opts = {}) {
     if (!this.doc) return;
@@ -1353,14 +1624,19 @@ const pdfViewer = {
     try {
       const host = $('pdfPages');
       const scroll = $('pdfScroll');
-      const availWidth = Math.max(280, scroll.clientWidth - 28);
-      const first = await this.doc.getPage(1);
-      const baseViewport = first.getViewport({ scale: 1 });
-      this.fitScale = availWidth / baseViewport.width;
+      // Punto central actual, para no perder la posición al re-renderizar
+      // (cambio de tamaño de panel, ajuste de ancho, etc.).
+      const keepPoint = !opts.scroll && !opts.point && this.pageSizes.length
+        ? this.docPointAt(this.centerFocal()) : null;
+      const availWidth = Math.max(280, scroll.clientWidth - PDF_PAD_X * 2);
+      const baseW = this.pageSizes[0]?.w || 612;
+      this.fitScale = availWidth / baseW;
       if (this.fitWidth) this.scale = this.fitScale;
       this.scale = this.clampScale(this.scale);
       this.updateZoomLabel();
+      const g = this.geometry(this.scale);
       host.style.transform = '';
+      host.style.width = g.contentW + 'px';
       host.innerHTML = '';
       const dpr = Math.min(devicePixelRatio || 1, 2);
       const jobs = [];
@@ -1379,9 +1655,12 @@ const pdfViewer = {
         host.appendChild(wrap);
         jobs.push({ page, canvas, viewport, dpr });
       }
-      if (opts.scroll) {
-        scroll.scrollLeft = Math.max(0, opts.scroll.left);
-        scroll.scrollTop = Math.max(0, opts.scroll.top);
+      const target = opts.scroll
+        || (opts.point ? this.scrollForPoint(opts.point, this.scale, opts.focal || this.centerFocal()) : null)
+        || (keepPoint ? this.scrollForPoint(keepPoint, this.scale, this.centerFocal()) : null);
+      if (target) {
+        scroll.scrollLeft = Math.max(0, target.left);
+        scroll.scrollTop = Math.max(0, target.top);
       }
       for (const { page, canvas, viewport, dpr } of jobs) {
         const ctx = canvas.getContext('2d');
@@ -1401,31 +1680,34 @@ const pdfViewer = {
   updatePageInfo() {
     if (!this.doc) { $('pdfPageInfo').textContent = 'Sin PDF'; return; }
     const scroll = $('pdfScroll');
+    const g = this.geometry(this.scale);
     const mid = scroll.scrollTop + scroll.clientHeight / 3;
     let current = 1;
-    for (const el of $('pdfPages').children) {
-      if (el.offsetTop <= mid) current = Number(el.dataset.page);
-    }
+    g.tops.forEach((top, i) => { if (top <= mid) current = i + 1; });
     $('pdfPageInfo').textContent = `Página ${current} de ${this.pageCount}`;
   },
-  // Zoom centrado en un punto del visor (coordenadas relativas al contenedor).
+  // Zoom centrado en un punto del visor: el punto del documento bajo el
+  // foco se queda bajo el foco.
   async zoom(factor, focal) {
     if (!this.doc) return;
-    const scroll = $('pdfScroll');
-    const fx = focal?.x ?? scroll.clientWidth / 2;
-    const fy = focal?.y ?? scroll.clientHeight / 2;
-    const old = this.scale;
-    const next = this.clampScale(old * factor);
-    this.fitWidth = false;
+    const f = focal || this.centerFocal();
+    const point = this.docPointAt(f);
+    const next = this.clampScale(this.scale * factor);
+    this.fitWidth = Math.abs(next - this.fitScale) < 0.001;
     this.scale = next;
-    const ratio = next / old;
-    await this.render({ scroll: {
-      left: (scroll.scrollLeft + fx) * ratio - fx,
-      top: (scroll.scrollTop + fy) * ratio - fy,
-    } });
+    await this.render({ point, focal: f });
   },
   async setScale(next, focal) { return this.zoom(next / this.scale, focal); },
-  async fit() { this.fitWidth = true; await this.render(); },
+  // Ajustar al ancho y centrar horizontalmente, conservando la página.
+  async fit() {
+    if (!this.doc) return;
+    const point = this.docPointAt(this.centerFocal());
+    this.fitWidth = true;
+    await this.render(point
+      ? { point: { ...point, fx: 0.5 }, focal: this.centerFocal() }
+      : { scroll: { left: 0, top: 0 } });
+    $('pdfScroll').scrollLeft = 0;
+  },
 };
 $('pdfScroll').addEventListener('scroll', () => pdfViewer.updatePageInfo());
 $('zoomIn').addEventListener('click', () => pdfViewer.zoom(1.25));
@@ -1434,12 +1716,12 @@ $('zoomFit').addEventListener('click', () => pdfViewer.fit());
 let resizeTimer = null;
 addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (pdfViewer.doc && pdfViewer.fitWidth) pdfViewer.render(); }, 250);
+  resizeTimer = setTimeout(() => { if (pdfViewer.doc) pdfViewer.render(); }, 250);
 });
 
-// Gestos táctiles del visor: pellizco para zoom (transformación suave
-// durante el gesto y re-render nítido al soltar), arrastre con un dedo
-// para desplazar (con inercia) y doble toque ajuste <-> 200 %.
+// Gestos táctiles del visor: pellizco centrado en el punto medio entre
+// los dedos (transformación suave durante el gesto y re-render nítido al
+// soltar), arrastre con un dedo con inercia y doble toque ajuste <-> 200 %.
 (() => {
   const scroll = $('pdfScroll');
   const pages = $('pdfPages');
@@ -1476,19 +1758,19 @@ addEventListener('resize', () => {
     if (pointers.size === 2 && pdfViewer.doc) {
       const [a, b] = [...pointers.values()];
       const sr = scroll.getBoundingClientRect();
-      const pr = pages.getBoundingClientRect();
       const focal = { x: (a.x + b.x) / 2 - sr.left, y: (a.y + b.y) / 2 - sr.top };
       pinch = {
         startDist: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)),
         startScale: pdfViewer.scale,
         focalStart: focal, focalNow: focal,
-        scrollLeft: scroll.scrollLeft, scrollTop: scroll.scrollTop,
+        point: pdfViewer.docPointAt(focal),
         factor: 1,
       };
       pan = null;
       pages.classList.add('gesture-transform');
+      // Origen en coordenadas del contenido: el punto bajo los dedos.
       pages.style.transformOrigin =
-        `${focal.x + sr.left - pr.left}px ${focal.y + sr.top - pr.top}px`;
+        `${scroll.scrollLeft + focal.x}px ${scroll.scrollTop + focal.y}px`;
     } else if (pointers.size === 1) {
       pan = {
         id: e.pointerId, x: e.clientX, y: e.clientY,
@@ -1508,9 +1790,9 @@ addEventListener('resize', () => {
       const target = pdfViewer.clampScale(pinch.startScale * dist / pinch.startDist);
       pinch.factor = target / pinch.startScale;
       pinch.focalNow = { x: (a.x + b.x) / 2 - sr.left, y: (a.y + b.y) / 2 - sr.top };
-      pages.style.transform = `scale(${pinch.factor})`;
-      scroll.scrollLeft = pinch.scrollLeft - (pinch.focalNow.x - pinch.focalStart.x);
-      scroll.scrollTop = pinch.scrollTop - (pinch.focalNow.y - pinch.focalStart.y);
+      const dx = pinch.focalNow.x - pinch.focalStart.x;
+      const dy = pinch.focalNow.y - pinch.focalStart.y;
+      pages.style.transform = `translate(${dx}px, ${dy}px) scale(${pinch.factor})`;
       pdfViewer.updateZoomLabel(target);
       e.preventDefault();
     } else if (pan && e.pointerId === pan.id) {
@@ -1529,17 +1811,15 @@ addEventListener('resize', () => {
     const wasPinch = pinch && pointers.size >= 2;
     pointers.delete(e.pointerId);
     if (wasPinch && pointers.size < 2) {
-      const { factor, focalStart, focalNow, scrollLeft, scrollTop, startScale } = pinch;
+      const { factor, focalNow, point, startScale } = pinch;
       pinch = null;
       pages.style.transform = '';
+      pages.style.transformOrigin = '';
       pages.classList.remove('gesture-transform');
       if (pdfViewer.doc && Math.abs(factor - 1) > 0.01) {
-        pdfViewer.fitWidth = false;
         pdfViewer.scale = pdfViewer.clampScale(startScale * factor);
-        await pdfViewer.render({ scroll: {
-          left: (scrollLeft + focalStart.x) * factor - focalNow.x,
-          top: (scrollTop + focalStart.y) * factor - focalNow.y,
-        } });
+        pdfViewer.fitWidth = Math.abs(pdfViewer.scale - pdfViewer.fitScale) < 0.001;
+        await pdfViewer.render({ point, focal: focalNow });
       } else {
         pdfViewer.updateZoomLabel();
       }
@@ -1555,14 +1835,14 @@ addEventListener('resize', () => {
           lastTap = null;
           const focal = rel(e);
           if (pdfViewer.fitWidth || pdfViewer.scale <= pdfViewer.fitScale * 1.05) {
-            await pdfViewer.setScale(2, focal);
+            await pdfViewer.setScale(Math.max(2, pdfViewer.fitScale * 2), focal);
           } else {
             await pdfViewer.fit();
           }
         } else {
           lastTap = tap;
         }
-      } else if (finished.moved >= 10 &&
+      } else if (finished.moved >= 10 && performance.now() - finished.lastT < 80 &&
                  (Math.abs(finished.vx) > 0.15 || Math.abs(finished.vy) > 0.15)) {
         startMomentum(finished.vx, finished.vy);
       }
@@ -1707,7 +1987,8 @@ async function compile() {
       if (state.layout === 'editor') setLayout('split');
       if (isMobile()) setMobileView('pdf');
       renderStats();
-      await pdfViewer.load(result.pdf);
+      await pdfViewer.load(result.pdf, { preserve: true });
+      snapshotCurrentSession();
       await saveProject();
       return { success: true, pdfBytes: result.pdf.length, seconds: Number(secs), pages: pdfViewer.pageCount };
     }
@@ -2060,9 +2341,6 @@ const QUICK_ACTIONS = [
   { id: 'buscar', label: 'Buscar', title: 'Buscar y reemplazar (Ctrl+F)',
     icon: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
     run: () => { if (ensureEditor()) { openSearchPanel(editorView); editorView.focus(); } } },
-  { id: 'compilar', label: 'Compilar', title: 'Compilar el PDF (Ctrl+Enter)', compile: true,
-    icon: '<path d="M7 4.5v15l13-7.5z"/>',
-    run: () => compile() },
 ];
 function buildQuickBar() {
   const bar = $('quickBar');
@@ -2080,7 +2358,6 @@ function buildQuickBar() {
     btn.dataset.quick = action.id;
     btn.title = action.title || action.label;
     btn.setAttribute('aria-label', action.title || action.label);
-    if (action.compile) btn.className = 'qb-compile';
     btn.innerHTML = `<svg viewBox="0 0 24 24">${action.icon || tool?.icon || ''}</svg><span>${escapeHtml(action.label)}</span>`;
     btn.addEventListener('click', () => (action.run || tool?.run)?.());
     bar.appendChild(btn);
@@ -2693,6 +2970,7 @@ function commandList() {
     { label: 'Contar palabras', run: () => toast(statsText()) },
     { label: 'Formatear sangría', run: formatIndent },
     { label: 'Comentar / descomentar', hint: 'Ctrl+/', run: () => { if (ensureEditor()) toggleComment(editorView); } },
+    { label: 'Atajos de teclado', run: openShortcuts },
     { label: 'Duplicar línea', run: () => { if (ensureEditor()) copyLineDown(editorView); } },
     { label: 'Importar tema .xml…', run: () => $('themeFileInput').click() },
     { label: 'Exportar tema actual .xml', run: () => exportThemeXml() },
@@ -3050,13 +3328,12 @@ $('tabSize').addEventListener('change', e => {
 });
 $('searchInput').addEventListener('input', runSearch);
 $('importBtn').addEventListener('click', pickFiles);
-$('importBtn2').addEventListener('click', pickFiles);
 $('exportZipBtn').addEventListener('click', exportZip);
 $('newFileBtn').addEventListener('click', () => newFile());
 $('newFolderBtn').addEventListener('click', newFolder);
 $('projectName').addEventListener('input', e => {
   state.projectName = e.target.value.trim() || 'mi-documento';
-  renderTree(); markModified();
+  renderTree(); renderWorkspaceTabs(); markModified();
 });
 $('engine').addEventListener('change', e => setEngine(e.target.value));
 $('resetBtn').addEventListener('click', async () => {
@@ -3069,7 +3346,7 @@ $('resetBtn').addEventListener('click', async () => {
     },
     mainPath: 'main.tex',
   });
-  loadProjectRecord(rec);
+  await activateProjectRecord(rec);
   enterEditor();
   toast('Proyecto de ejemplo creado');
 });
@@ -3089,7 +3366,44 @@ addEventListener('keydown', e => {
     e.preventDefault();
     showLog($('logPanel').hidden);
   }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' &&
+      !e.target.closest?.('.cm-editor')) {
+    e.preventDefault();
+    saveProject();
+    toast('Proyecto guardado en el dispositivo');
+  }
 });
+
+// Lista única de atajos (cada acción, un solo atajo).
+const SHORTCUTS = [
+  ['Ctrl+Enter', 'Compilar el PDF'],
+  ['Ctrl+S', 'Guardar el proyecto (también se guarda solo)'],
+  ['Ctrl+K', 'Paleta de comandos'],
+  ['Ctrl+F', 'Buscar y reemplazar en el archivo'],
+  ['Ctrl+Shift+F', 'Buscar en todo el proyecto'],
+  ['Ctrl+B / Ctrl+I / Ctrl+U', 'Negrita / cursiva / subrayado'],
+  ['Ctrl+/', 'Comentar o descomentar'],
+  ['Ctrl+Z / Ctrl+Y', 'Deshacer / rehacer'],
+  ['Ctrl+J', 'Mostrar u ocultar el registro'],
+  ['Alt+Shift+↓', 'Duplicar línea'],
+  ['Tab / Shift+Tab', 'Sangría'],
+  ['Ctrl+rueda o pellizco', 'Zoom del PDF centrado en el cursor o los dedos'],
+  ['Doble toque en el PDF', 'Acercar centrado / volver a ajuste de ancho'],
+  ['Clic central en una pestaña', 'Cerrar la pestaña'],
+];
+function openShortcuts() {
+  openSheet('Atajos de teclado', body => {
+    const table = document.createElement('table');
+    table.className = 'shortcuts-table';
+    for (const [keys, what] of SHORTCUTS) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><kbd>${escapeHtml(keys)}</kbd></td><td>${escapeHtml(what)}</td>`;
+      table.appendChild(tr);
+    }
+    body.appendChild(table);
+  });
+}
+$('shortcutsBtn')?.addEventListener('click', openShortcuts);
 
 // ---------- Pantalla de inicio (home) ----------
 const TEMPLATE_ICONS = {
@@ -3122,9 +3436,10 @@ function enterEditor() {
   document.querySelectorAll('#bottomnav [data-mobile]').forEach(b =>
     b.classList.toggle('active', b.dataset.mobile === (isMobile() ? state.mobileView : 'editor')));
   if (editorView) setTimeout(() => editorView.requestMeasure(), 60);
-  if (pdfViewer.doc && pdfViewer.fitWidth) setTimeout(() => pdfViewer.render(), 60);
+  if (pdfViewer.doc) setTimeout(() => pdfViewer.render(), 60);
 }
 async function goHome() {
+  snapshotCurrentSession();
   if (state.projectId) await saveProject();
   await refreshProjects();
   state.view = 'home';
@@ -3215,7 +3530,6 @@ $('homeImportBtn').addEventListener('click', () => {
   pickFiles();
 });
 $('homeBtn').addEventListener('click', goHome);
-$('homeTopBtn').addEventListener('click', goHome);
 document.querySelector('.brand').addEventListener('click', goHome);
 
 // ---------- Arranque ----------
@@ -3255,6 +3569,8 @@ document.querySelector('.brand').addEventListener('click', goHome);
     renderOutline, documentStats, formatIndent, gotoLine,
     openEquationEditor, buildQuickBar,
     goHome, enterEditor, openProject, createFromTemplate, newBlankProject,
+    closeWorkspaceTab, renderWorkspaceTabs, openShortcuts,
+    get openProjects() { return [...state.openProjects]; },
     duplicateProject, renameProject, deleteProject, exportProjectZip,
     refreshProjects, renderHome, saveProject,
     get view() { return state.view; },

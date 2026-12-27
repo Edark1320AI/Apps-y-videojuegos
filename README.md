@@ -2,7 +2,7 @@
 
 Apps que creo, diseño, restauro o porto por hobby, con ayuda de IA, solo por diversión y para uso propio.
 
-Cada app vive en su propia carpeta con su README y su código fuente. Los APK y binarios descargables están en la sección **Releases**, con etiquetas por app y versión (por ejemplo `latex-local-v0.5`).
+Cada app vive en su propia carpeta con su README y su código fuente. Los APK y binarios descargables están en la sección **Releases**, con etiquetas por app y versión (por ejemplo `latex-local-v0.7`).
 
 ## Apps
 

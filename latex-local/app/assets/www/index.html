@@ -12,19 +12,14 @@
 </head>
 <body data-layout="split" data-mobile-view="inicio" data-app-view="home">
 <header id="topbar">
-  <div class="brand" title="LaTeX Local v0.6 · ir al inicio">
+  <div class="brand" title="LaTeX Local v0.7 · ir al inicio">
     <span class="brand-mark">TeX</span>
     <span class="brand-name">LaTeX <b>Local</b></span>
   </div>
   <div class="project-box">
     <input id="projectName" value="mi-documento" aria-label="Nombre del proyecto" spellcheck="false" autocomplete="off">
-    <span id="mainFileBadge" title="Archivo principal de compilación">main.tex</span>
   </div>
   <div class="top-actions">
-    <button id="homeTopBtn" class="icon-btn" title="Pantalla de inicio: proyectos y plantillas">
-      <svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
-      <span>Inicio</span>
-    </button>
     <button id="paletteBtn" class="icon-btn" title="Paleta de comandos (Ctrl+K)">
       <svg viewBox="0 0 24 24"><path d="m8 6-5 6 5 6M16 6l5 6-5 6"/></svg>
       <span>Comandos</span>
@@ -123,7 +118,6 @@
         <div class="side-tools">
           <button id="newFileBtn" title="Nuevo archivo"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M12 11v6M9 14h6"/></svg></button>
           <button id="newFolderBtn" title="Nueva carpeta"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg></button>
-          <button id="importBtn2" title="Abrir archivos del dispositivo"><svg viewBox="0 0 24 24"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button>
         </div>
       </div>
       <div id="projectTreeName" class="tree-root">mi-documento</div>
@@ -220,14 +214,16 @@
           <select id="themeSelect"></select>
         </label>
         <hr>
+        <button id="shortcutsBtn" class="wide-btn">Atajos de teclado</button>
         <button id="resetBtn" class="wide-btn">Crear proyecto de ejemplo</button>
-        <p class="about">LaTeX Local v0.4 · TeX Live 2026 (BusyTeX) · compilación 100 % local, sin internet. 20 temas famosos + temas personalizados en XML.</p>
+        <p class="about">LaTeX Local v0.7 · TeX Live 2026 (BusyTeX) · compilación 100 % local, sin internet. 34 temas famosos + temas personalizados en XML.</p>
       </div>
     </section>
   </aside>
   <div id="sidebarResizer" title="Arrastra para redimensionar el PDF · doble toque restablece"></div>
 
   <div id="mainArea">
+    <div id="workspaceBar" role="tablist" aria-label="Proyectos abiertos"></div>
     <div id="splitArea">
       <section id="editorPane">
         <div id="tabbar"></div>
