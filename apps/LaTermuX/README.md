@@ -63,8 +63,11 @@ La decisión completa CLI vs HTML vs XFCE4 está en
 
 ## Instalar en Termux
 
+Pega los comandos **uno por uno**, esperando a que termine cada uno. Si el
+primero te pregunta si aceptas instalar, presiona **Enter**:
+
 ```bash
-pkg install git rust
+pkg install git rust curl unzip
 git clone https://github.com/Edark1320AI/Apps-y-videojuegos.git
 cd Apps-y-videojuegos/apps/LaTermuX
 bash scripts/install-termux.sh
@@ -75,7 +78,37 @@ El instalador compila el binario en Rust, lo deja como comando `LaTermuX`
 en `$PREFIX/bin` y copia la interfaz y el motor a
 `$PREFIX/share/LaTermuX`. El motor TeX incluido (~395 MB) y los binarios de la interfaz no viven
 en git: el instalador los toma de `core/`/`web/vendor/` si ya están, o
-los descarga del asset `latermux-datos.zip` de la release.
+los descarga del asset `latermux-datos.zip` de la release. Esa descarga
+puede tardar varios minutos según tu internet; no cierres Termux mientras
+instala. Cuando veas «Listo. Escribe: LaTermuX», ya quedó instalada.
+
+Para abrirla después, solo escribes `LaTermuX` en Termux. Deja Termux
+abierto mientras la usas: si lo cierras, la app se apaga.
+
+## Actualizar LaTermuX
+
+`pkg upgrade LaTermuX` **no** funciona: `pkg` solo actualiza paquetes
+oficiales de Termux, y LaTermuX se instala desde este repositorio de
+GitHub. Para bajar las mejoras nuevas, primero cierra la app si está
+corriendo (**Ctrl+C** en la terminal donde la abriste) y luego:
+
+```bash
+cd ~/Apps-y-videojuegos
+git pull
+cd apps/LaTermuX
+bash scripts/install-termux.sh
+LaTermuX
+```
+
+- `git pull` descarga de GitHub las mejoras nuevas.
+- `bash scripts/install-termux.sh` recompila el Rust y copia la interfaz
+  nueva encima de la anterior. El motor de ~400 MB ya está descargado,
+  así que **no se vuelve a bajar** y la actualización es rápida.
+- `LaTermuX` abre la app ya actualizada.
+
+Tus proyectos y tu configuración (`~/.config/LaTermuX/config.toml`) no se
+borran al actualizar. Si clonaste el repositorio en otra carpeta, cambia
+la primera línea por la ruta donde lo tengas.
 
 Opcional, motor nativo de Termux (varios GB, compilación más rápida).
 Al instalarlo, LaTermuX lo integra solo, sin configurar nada:
