@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Cobalt2" tipo="oscuro">
+  <color nombre="fondo">#193549</color>
+  <color nombre="panel">#122738</color>
+  <color nombre="barra">#0d1f2d</color>
+  <color nombre="borde">#33526a</color>
+  <color nombre="texto">#ffffff</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#8ba6b8</color>
+  <color nombre="acento">#ffc600</color>
+  <color nombre="seleccion">#2a4a63</color>
+  <color nombre="comando">#ff9d00</color>
+  <color nombre="cadena">#3ad900</color>
+  <color nombre="numero">#ff638c</color>
+  <color nombre="comentario">#1f97ff</color>
+  <color nombre="verde">#3ad900</color>
+  <color nombre="rojo">#ff5353</color>
+  <color nombre="amarillo">#ffc600</color>
+  <color nombre="cian">#9effff</color>
+  <color nombre="morado">#ff628c</color>
+  <color nombre="naranja">#ff9d00</color>
+</tema>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Rosé Pine Dawn" tipo="claro">
+  <color nombre="fondo">#faf4ed</color>
+  <color nombre="panel">#f0ebe4</color>
+  <color nombre="barra">#f2e9e1</color>
+  <color nombre="borde">#cac6c5</color>
+  <color nombre="texto">#534f74</color>
+  <color nombre="texto-fuerte">#225970</color>
+  <color nombre="tenue">#777382</color>
+  <color nombre="acento">#7b6991</color>
+  <color nombre="seleccion">#c6b7c8</color>
+  <color nombre="comando">#a45a6f</color>
+  <color nombre="cadena">#986622</color>
+  <color nombre="numero">#9e5f5d</color>
+  <color nombre="comentario">#777382</color>
+  <color nombre="verde">#286983</color>
+  <color nombre="rojo">#af6177</color>
+  <color nombre="amarillo">#a36d24</color>
+  <color nombre="cian">#467881</color>
+  <color nombre="morado">#85709c</color>
+  <color nombre="naranja">#9e5f5d</color>
+</tema>

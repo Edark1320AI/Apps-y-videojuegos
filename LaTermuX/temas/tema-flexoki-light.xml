@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Flexoki Light" tipo="claro">
+  <color nombre="fondo">#fffcf0</color>
+  <color nombre="panel">#f2f0e5</color>
+  <color nombre="barra">#e6e4d9</color>
+  <color nombre="borde">#cfcdc4</color>
+  <color nombre="texto">#100f0f</color>
+  <color nombre="texto-fuerte">#100f0f</color>
+  <color nombre="tenue">#6f6e69</color>
+  <color nombre="acento">#205ea6</color>
+  <color nombre="seleccion">#8da8c2</color>
+  <color nombre="comando">#af3029</color>
+  <color nombre="cadena">#647e0b</color>
+  <color nombre="numero">#bc5215</color>
+  <color nombre="comentario">#6f6e69</color>
+  <color nombre="verde">#66800b</color>
+  <color nombre="rojo">#af3029</color>
+  <color nombre="amarillo">#9e7701</color>
+  <color nombre="cian">#24817a</color>
+  <color nombre="morado">#5e409d</color>
+  <color nombre="naranja">#bc5215</color>
+</tema>

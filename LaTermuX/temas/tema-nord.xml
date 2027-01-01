@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Nord" tipo="oscuro">
+  <color nombre="fondo">#2e3440</color>
+  <color nombre="panel">#272c36</color>
+  <color nombre="barra">#242933</color>
+  <color nombre="borde">#485162</color>
+  <color nombre="texto">#d8dee9</color>
+  <color nombre="texto-fuerte">#eceff4</color>
+  <color nombre="tenue">#8d96a9</color>
+  <color nombre="acento">#88c0d0</color>
+  <color nombre="seleccion">#434c5e</color>
+  <color nombre="comando">#81a1c1</color>
+  <color nombre="cadena">#a3be8c</color>
+  <color nombre="numero">#b590af</color>
+  <color nombre="comentario">#8d96a9</color>
+  <color nombre="verde">#a3be8c</color>
+  <color nombre="rojo">#ca7c84</color>
+  <color nombre="amarillo">#ebcb8b</color>
+  <color nombre="cian">#8fbcbb</color>
+  <color nombre="morado">#b48ead</color>
+  <color nombre="naranja">#d18a73</color>
+</tema>

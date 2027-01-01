@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Dracula" tipo="oscuro">
+  <color nombre="fondo">#282a36</color>
+  <color nombre="panel">#21222c</color>
+  <color nombre="barra">#191a21</color>
+  <color nombre="borde">#44475a</color>
+  <color nombre="texto">#f8f8f2</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#7d8bb4</color>
+  <color nombre="acento">#bd93f9</color>
+  <color nombre="seleccion">#44475a</color>
+  <color nombre="comando">#ff79c6</color>
+  <color nombre="cadena">#f1fa8c</color>
+  <color nombre="numero">#bd93f9</color>
+  <color nombre="comentario">#7d8bb4</color>
+  <color nombre="verde">#50fa7b</color>
+  <color nombre="rojo">#ff5555</color>
+  <color nombre="amarillo">#f1fa8c</color>
+  <color nombre="cian">#8be9fd</color>
+  <color nombre="morado">#bd93f9</color>
+  <color nombre="naranja">#ffb86c</color>
+</tema>

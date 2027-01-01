@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Kanagawa Lotus" tipo="claro">
+  <color nombre="fondo">#f2ecbc</color>
+  <color nombre="panel">#e7dba0</color>
+  <color nombre="barra">#dcd5ac</color>
+  <color nombre="borde">#bcbdc3</color>
+  <color nombre="texto">#4c4c5b</color>
+  <color nombre="texto-fuerte">#43436c</color>
+  <color nombre="tenue">#706f68</color>
+  <color nombre="acento">#4d699b</color>
+  <color nombre="seleccion">#d5cea3</color>
+  <color nombre="comando">#624c83</color>
+  <color nombre="cadena">#5b7140</color>
+  <color nombre="numero">#a25600</color>
+  <color nombre="comentario">#706f68</color>
+  <color nombre="verde">#627945</color>
+  <color nombre="rojo">#c84053</color>
+  <color nombre="amarillo">#77713f</color>
+  <color nombre="cian">#51706b</color>
+  <color nombre="morado">#ac5774</color>
+  <color nombre="naranja">#a25600</color>
+</tema>

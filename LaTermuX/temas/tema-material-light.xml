@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Material Light" tipo="claro">
+  <color nombre="fondo">#fafafa</color>
+  <color nombre="panel">#eeeeee</color>
+  <color nombre="barra">#e0e0e0</color>
+  <color nombre="borde">#cbcbcb</color>
+  <color nombre="texto">#445963</color>
+  <color nombre="texto-fuerte">#263238</color>
+  <color nombre="tenue">#6c7a82</color>
+  <color nombre="acento">#2a7f84</color>
+  <color nombre="seleccion">#95c9cd</color>
+  <color nombre="comando">#7c4dff</color>
+  <color nombre="cadena">#627c3c</color>
+  <color nombre="numero">#bd5336</color>
+  <color nombre="comentario">#6c7a82</color>
+  <color nombre="verde">#698540</color>
+  <color nombre="rojo">#e53935</color>
+  <color nombre="amarillo">#a2731c</color>
+  <color nombre="cian">#2a7f84</color>
+  <color nombre="morado">#7c4dff</color>
+  <color nombre="naranja">#bd5336</color>
+</tema>

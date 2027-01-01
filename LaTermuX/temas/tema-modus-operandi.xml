@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Modus Operandi" tipo="claro">
+  <color nombre="fondo">#ffffff</color>
+  <color nombre="panel">#f2f2f2</color>
+  <color nombre="barra">#e8e8e8</color>
+  <color nombre="borde">#c4c4c4</color>
+  <color nombre="texto">#000000</color>
+  <color nombre="texto-fuerte">#000000</color>
+  <color nombre="tenue">#595959</color>
+  <color nombre="acento">#0031a9</color>
+  <color nombre="seleccion">#c1d5f5</color>
+  <color nombre="comando">#5317ac</color>
+  <color nombre="cadena">#00538b</color>
+  <color nombre="numero">#0000b0</color>
+  <color nombre="comentario">#595959</color>
+  <color nombre="verde">#005e00</color>
+  <color nombre="rojo">#a60000</color>
+  <color nombre="amarillo">#813e00</color>
+  <color nombre="cian">#00538b</color>
+  <color nombre="morado">#5317ac</color>
+  <color nombre="naranja">#813e00</color>
+</tema>

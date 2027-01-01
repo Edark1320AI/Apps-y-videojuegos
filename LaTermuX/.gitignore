@@ -1,0 +1,15 @@
+# Build de Rust
+/target/
+.toolchain/
+
+# Motor TeX incluido (~395 MB): viaja como asset de release, no en git
+/core/busytex/*.data
+/core/busytex/*.wasm
+/core/busytex/*.js
+
+# Node (fuente de la interfaz)
+/web-src/node_modules/
+
+# Sistema
+.DS_Store
+*.log

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Night Owl" tipo="oscuro">
+  <color nombre="fondo">#011627</color>
+  <color nombre="panel">#0f1f2f</color>
+  <color nombre="barra">#000811</color>
+  <color nombre="borde">#1d3b53</color>
+  <color nombre="texto">#d6deeb</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#697d7d</color>
+  <color nombre="acento">#82aaff</color>
+  <color nombre="seleccion">#1d3b53</color>
+  <color nombre="comando">#c792ea</color>
+  <color nombre="cadena">#ecc48d</color>
+  <color nombre="numero">#f78c6c</color>
+  <color nombre="comentario">#697d7d</color>
+  <color nombre="verde">#22da6e</color>
+  <color nombre="rojo">#ef5350</color>
+  <color nombre="amarillo">#ecc48d</color>
+  <color nombre="cian">#7fdbca</color>
+  <color nombre="morado">#c792ea</color>
+  <color nombre="naranja">#f78c6c</color>
+</tema>

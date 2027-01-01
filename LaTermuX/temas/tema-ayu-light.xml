@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Ayu Light" tipo="claro">
+  <color nombre="fondo">#fafafa</color>
+  <color nombre="panel">#e4e5e6</color>
+  <color nombre="barra">#ececed</color>
+  <color nombre="borde">#cbcbcc</color>
+  <color nombre="texto">#52575b</color>
+  <color nombre="texto-fuerte">#24292e</color>
+  <color nombre="tenue">#75797d</color>
+  <color nombre="acento">#a36610</color>
+  <color nombre="seleccion">#ecc48b</color>
+  <color nombre="comando">#ab602a</color>
+  <color nombre="cadena">#5f7e00</color>
+  <color nombre="numero">#8765a9</color>
+  <color nombre="comentario">#75797d</color>
+  <color nombre="verde">#658700</color>
+  <color nombre="rojo">#f51818</color>
+  <color nombre="amarillo">#af6d11</color>
+  <color nombre="cian">#338067</color>
+  <color nombre="morado">#916cb5</color>
+  <color nombre="naranja">#ab602a</color>
+</tema>

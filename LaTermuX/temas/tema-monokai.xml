@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Monokai" tipo="oscuro">
+  <color nombre="fondo">#272822</color>
+  <color nombre="panel">#1e1f1c</color>
+  <color nombre="barra">#171814</color>
+  <color nombre="borde">#49483e</color>
+  <color nombre="texto">#f8f8f2</color>
+  <color nombre="texto-fuerte">#ffffff</color>
+  <color nombre="tenue">#8c8979</color>
+  <color nombre="acento">#fa4988</color>
+  <color nombre="seleccion">#49483e</color>
+  <color nombre="comando">#fa4988</color>
+  <color nombre="cadena">#e6db74</color>
+  <color nombre="numero">#ae81ff</color>
+  <color nombre="comentario">#8c8979</color>
+  <color nombre="verde">#a6e22e</color>
+  <color nombre="rojo">#f92d76</color>
+  <color nombre="amarillo">#e6db74</color>
+  <color nombre="cian">#66d9ef</color>
+  <color nombre="morado">#ae81ff</color>
+  <color nombre="naranja">#fd971f</color>
+</tema>

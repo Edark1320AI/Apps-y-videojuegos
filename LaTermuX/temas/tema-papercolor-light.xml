@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="PaperColor Light" tipo="claro">
+  <color nombre="fondo">#eeeeee</color>
+  <color nombre="panel">#e4e4e4</color>
+  <color nombre="barra">#dadada</color>
+  <color nombre="borde">#c1c1c1</color>
+  <color nombre="texto">#444444</color>
+  <color nombre="texto-fuerte">#1c1c1c</color>
+  <color nombre="tenue">#717171</color>
+  <color nombre="acento">#005f87</color>
+  <color nombre="seleccion">#d0d0d0</color>
+  <color nombre="comando">#d6005e</color>
+  <color nombre="cadena">#007e00</color>
+  <color nombre="numero">#a45900</color>
+  <color nombre="comentario">#717171</color>
+  <color nombre="verde">#008700</color>
+  <color nombre="rojo">#d70000</color>
+  <color nombre="amarillo">#917000</color>
+  <color nombre="cian">#007598</color>
+  <color nombre="morado">#8700af</color>
+  <color nombre="naranja">#b24f00</color>
+</tema>

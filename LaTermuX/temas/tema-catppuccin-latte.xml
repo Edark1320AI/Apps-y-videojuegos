@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Catppuccin Latte" tipo="claro">
+  <color nombre="fondo">#eff1f5</color>
+  <color nombre="panel">#e6e9ef</color>
+  <color nombre="barra">#dce0e8</color>
+  <color nombre="borde">#c0c3cd</color>
+  <color nombre="texto">#4c4f69</color>
+  <color nombre="texto-fuerte">#24273a</color>
+  <color nombre="tenue">#707281</color>
+  <color nombre="acento">#1d64ef</color>
+  <color nombre="seleccion">#ccd0da</color>
+  <color nombre="comando">#8839ef</color>
+  <color nombre="cadena">#327d22</color>
+  <color nombre="numero">#bc4a08</color>
+  <color nombre="comentario">#707281</color>
+  <color nombre="verde">#368624</color>
+  <color nombre="rojo">#d20f39</color>
+  <color nombre="amarillo">#a56916</color>
+  <color nombre="cian">#137a80</color>
+  <color nombre="morado">#8839ef</color>
+  <color nombre="naranja">#bc4a08</color>
+</tema>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Solarized Light" tipo="claro">
+  <color nombre="fondo">#fdf6e3</color>
+  <color nombre="panel">#eee8d5</color>
+  <color nombre="barra">#e6dfc8</color>
+  <color nombre="borde">#cfc8b1</color>
+  <color nombre="texto">#47565c</color>
+  <color nombre="texto-fuerte">#46575c</color>
+  <color nombre="tenue">#6e7878</color>
+  <color nombre="acento">#2076b3</color>
+  <color nombre="seleccion">#94bed4</color>
+  <color nombre="comando">#697800</color>
+  <color nombre="cadena">#217e77</color>
+  <color nombre="numero">#ca347d</color>
+  <color nombre="comentario">#6e7878</color>
+  <color nombre="verde">#718100</color>
+  <color nombre="rojo">#dc322f</color>
+  <color nombre="amarillo">#997400</color>
+  <color nombre="cian">#217e77</color>
+  <color nombre="morado">#6c71c4</color>
+  <color nombre="naranja">#c44915</color>
+</tema>

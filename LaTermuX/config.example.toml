@@ -1,0 +1,22 @@
+# Configuración de LaTermuX — cópiala a ~/.config/LaTermuX/config.toml
+# o crea la tuya con:  LaTermuX config --crear
+# Todo lo que instales en Termux (tlmgr, ~/texmf, fuentes) se detecta
+# solo; este archivo es solo para preferencias y rutas extra.
+
+# Motor al compilar desde la interfaz:
+#   "auto"     = TeX nativo de Termux si existe, si no el incluido
+#   "nativo"   = siempre el TeX de Termux
+#   "incluido" = siempre el motor incluido en la app
+motor = "auto"
+
+# Permitir shell-escape en compilación nativa (minted, etc.).
+# Solo actívalo si confías en tus documentos: ejecuta comandos.
+shell_escape = false
+
+# Carpetas extra con librerías LaTeX (.sty, .cls, .bib, fuentes…).
+# Se buscan antes que las incluidas. Ejemplo:
+# texmf_extra = ["~/mis-librerias-latex", "~/storage/shared/LaTeX-libs"]
+texmf_extra = []
+
+# Puerto del servidor local (defecto 8765).
+# puerto = 8765

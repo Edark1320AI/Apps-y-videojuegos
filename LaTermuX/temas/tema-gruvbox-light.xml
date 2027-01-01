@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Gruvbox Light" tipo="claro">
+  <color nombre="fondo">#fbf1c7</color>
+  <color nombre="panel">#f2e5bc</color>
+  <color nombre="barra">#ebdbb2</color>
+  <color nombre="borde">#d2c19f</color>
+  <color nombre="texto">#3c3836</color>
+  <color nombre="texto-fuerte">#282828</color>
+  <color nombre="tenue">#7d7064</color>
+  <color nombre="acento">#076678</color>
+  <color nombre="seleccion">#84a698</color>
+  <color nombre="comando">#9d0006</color>
+  <color nombre="cadena">#75700e</color>
+  <color nombre="numero">#8f3f71</color>
+  <color nombre="comentario">#7d7064</color>
+  <color nombre="verde">#79740e</color>
+  <color nombre="rojo">#9d0006</color>
+  <color nombre="amarillo">#a26a12</color>
+  <color nombre="cian">#417957</color>
+  <color nombre="morado">#8f3f71</color>
+  <color nombre="naranja">#af3a03</color>
+</tema>

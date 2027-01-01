@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Tokyo Night Light" tipo="claro">
+  <color nombre="fondo">#e1e2e7</color>
+  <color nombre="panel">#d5d6db</color>
+  <color nombre="barra">#c9cad1</color>
+  <color nombre="borde">#adb6d7</color>
+  <color nombre="texto">#343b58</color>
+  <color nombre="texto-fuerte">#1f2335</color>
+  <color nombre="tenue">#636887</color>
+  <color nombre="acento">#2564b9</color>
+  <color nombre="seleccion">#b7c1e3</color>
+  <color nombre="comando">#7e46c9</color>
+  <color nombre="cadena">#526d35</color>
+  <color nombre="numero">#9c5100</color>
+  <color nombre="comentario">#636887</color>
+  <color nombre="verde">#587539</color>
+  <color nombre="rojo">#cf2456</color>
+  <color nombre="amarillo">#86683b</color>
+  <color nombre="cian">#006d92</color>
+  <color nombre="morado">#884bd8</color>
+  <color nombre="naranja">#9c5100</color>
+</tema>

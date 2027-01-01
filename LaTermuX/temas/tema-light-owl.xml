@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tema de LaTeX Local. Importa este archivo desde Temas > Importar XML. -->
+<tema nombre="Light Owl" tipo="claro">
+  <color nombre="fondo">#fbfbfb</color>
+  <color nombre="panel">#f0f0f0</color>
+  <color nombre="barra">#e8e8e8</color>
+  <color nombre="borde">#cccccc</color>
+  <color nombre="texto">#403f53</color>
+  <color nombre="texto-fuerte">#1d1d27</color>
+  <color nombre="tenue">#747987</color>
+  <color nombre="acento">#4571ce</color>
+  <color nombre="seleccion">#9cb0dc</color>
+  <color nombre="comando">#994cc3</color>
+  <color nombre="cadena">#b15a59</color>
+  <color nombre="numero">#aa0982</color>
+  <color nombre="comentario">#747987</color>
+  <color nombre="verde">#088d67</color>
+  <color nombre="rojo">#de3d3b</color>
+  <color nombre="amarillo">#9a7801</color>
+  <color nombre="cian">#0a8186</color>
+  <color nombre="morado">#994cc3</color>
+  <color nombre="naranja">#907001</color>
+</tema>
