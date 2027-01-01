@@ -2,7 +2,7 @@ name: LaTeX Local APK
 on:
   push:
     branches: [main]
-    paths: ['latex-local/**', '.github/workflows/latex-local.yml']
+    paths: ['apps/latex-local/**', '.github/workflows/latex-local.yml']
   workflow_dispatch:
 
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: latex-local
+        working-directory: apps/latex-local
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,7 +29,7 @@ jobs:
           mv /tmp/v05/assets/core/busytex engine-test/public/core/
 
       - name: Interfaz web
-        working-directory: latex-local/web-src
+        working-directory: apps/latex-local/web-src
         run: npm install --no-audit --no-fund
 
       - name: Llave de firma
@@ -58,7 +58,7 @@ jobs:
         if: always()
         with:
           name: latex-local-apk
-          path: latex-local/dist/*.apk
+          path: apps/latex-local/dist/*.apk
 
       - name: Publicar release
         if: github.ref == 'refs/heads/main'
@@ -68,7 +68,7 @@ jobs:
           APK=$(ls dist/*.apk)
           TAG=$(basename "$APK" .apk)
           V=${TAG#latex-local-v}
-          (cd .. && git archive --format=zip -o "latex-local/dist/$TAG-fuente.zip" HEAD:latex-local)
+          (cd ../.. && git archive --format=zip -o "apps/latex-local/dist/$TAG-fuente.zip" HEAD:apps/latex-local)
           {
             cat docs/notas-v$V.md
             printf '\n%s\n\nSHA-256 del APK: `%s`\n' "$FIRMA" "$(sha256sum "$APK" | cut -d' ' -f1)"
