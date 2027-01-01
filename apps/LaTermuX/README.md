@@ -35,6 +35,21 @@ esta app y releases por versión.
 - Importar `.tex`, `.bib`, imágenes y proyectos `.zip`; exportar ZIP y PDF.
 - Motores pdfLaTeX, XeLaTeX y LuaLaTeX, BibTeX/Biber y babel en español.
 
+### Capturas
+
+| Inicio: proyectos y plantillas | Editor con el PDF compilado |
+| --- | --- |
+| ![Pantalla de inicio de LaTermuX con proyectos y plantillas](docs/capturas/inicio.png) | ![Editor de LaTermuX con código LaTeX y PDF compilado](docs/capturas/editor.png) |
+
+| Vista Visual de lectura | Editor visual de ecuaciones |
+| --- | --- |
+| ![Vista Visual de LaTermuX junto al PDF](docs/capturas/visual.png) | ![Editor de ecuaciones de LaTermuX con plantillas y símbolos](docs/capturas/ecuaciones.png) |
+
+**Panel «Librerías de Termux»**: la base incluida más el TeX nativo, los
+paquetes de `tlmgr` y tus librerías, detectados automáticamente.
+
+![Panel de librerías de Termux en LaTermuX](docs/capturas/librerias.png)
+
 ## Cómo está hecho
 
 - **Rust** es la base: el binario `LaTermuX` (servidor local, diagnóstico y
@@ -158,7 +173,9 @@ apps/LaTermuX/
 ├── temas/                # temas XML
 ├── config.example.toml   # ejemplo de configuración del usuario
 ├── scripts/install-termux.sh
-└── docs/ARQUITECTURA.md
+└── docs/
+    ├── ARQUITECTURA.md
+    └── capturas/         # capturas de la app para este README
 ```
 
 ## Licencias de terceros
