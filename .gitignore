@@ -1,5 +1,5 @@
-latex-local/build/
-latex-local/dist/
-latex-local/toolchain/
-latex-local/engine-test/
+apps/latex-local/build/
+apps/latex-local/dist/
+apps/latex-local/toolchain/
+apps/latex-local/engine-test/
 node_modules/
