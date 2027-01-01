@@ -14,6 +14,9 @@ en el navegador. Si estás en XFCE4 abre el navegador del escritorio; si estás
 en Termux pelón, el navegador de Android. `Ctrl+C` detiene el servidor.
 Presionar el comando otra vez solo reabre el navegador, no duplica servidores.
 
+Descargas: ver [DESCARGAS.md](DESCARGAS.md) — release especial propia de
+esta app y releases por versión.
+
 ## Qué trae
 
 - Editor CodeMirror 6 con resaltado LaTeX, autocompletado, búsqueda y
@@ -63,7 +66,7 @@ La decisión completa CLI vs HTML vs XFCE4 está en
 ```bash
 pkg install git rust
 git clone https://github.com/Edark1320AI/Apps-y-videojuegos.git
-cd Apps-y-videojuegos/LaTermuX
+cd Apps-y-videojuegos/apps/LaTermuX
 bash scripts/install-termux.sh
 LaTermuX
 ```
@@ -112,7 +115,7 @@ LaTermuX compile doc.tex --engine xelatex
 ## Estructura
 
 ```text
-LaTermuX/
+apps/LaTermuX/
 ├── Cargo.toml            # binario Rust, cero dependencias
 ├── src/main.rs           # servidor local + CLI + doctor + compile
 ├── web/                  # interfaz lista para servir (HTML/CSS/JS)

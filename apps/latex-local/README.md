@@ -8,7 +8,7 @@ Editor y compilador de LaTeX **100 % local** en tu celular o tablet Android, est
 
 - **Zoom con los dedos en el PDF**: pellizca con dos dedos para acercar y alejar, arrastra para moverte por la página con inercia y haz doble toque para alternar entre ajuste de ancho y 200 %. Al soltar, la página se vuelve a renderizar nítida. Los botones −/+/Ajustar siguen ahí y sincronizados.
 - **34 temas, mejorados y nuevos**: los 20 anteriores fueron reauditados para que el código y la interfaz se lean mejor (contraste y sintaxis cuidados tema por tema). Nuevos oscuros: SynthWave 84, Palenight, Ayu Dark, Everforest Dark, Kanagawa, Rosé Pine, GitHub Dark y Catppuccin Frappé. Nuevos claros: Rosé Pine Dawn, Everforest Light, Kanagawa Lotus, Flexoki Light, Modus Operandi y PaperColor Light. Selector con buscador y vista previa fiel.
-- **Temas XML**: cada tema tiene su archivo `.xml` en la carpeta `latex-local/temas/` de este repositorio, listo para importar; también puedes exportar el tuyo y crear temas personalizados con el editor de colores.
+- **Temas XML**: cada tema tiene su archivo `.xml` en la carpeta `apps/latex-local/temas/` de este repositorio, listo para importar; también puedes exportar el tuyo y crear temas personalizados con el editor de colores.
 - **Paneles redimensionables**: arrastra los divisores para hacer más ancho o angosto el PDF de la derecha, el panel lateral de archivos/configuración y el registro inferior. Recuerda tus tamaños y con doble toque vuelve al tamaño por defecto.
 - **Barra rápida de botones** sobre el editor: deshacer, rehacer, negrita, cursiva, subrayado, sección, listas, ecuación, fracción, figura, tabla, cita, referencia, enlace, nota, comentar, buscar y compilar.
 - **Editor visual de ecuaciones**: arma la ecuación con plantillas y mírala renderizada tal como quedará en el PDF, antes de insertarla. Pega LaTeX y velo renderizado, copia el LaTeX, insértala como `$...$`, `\[...\]` o ecuación numerada, y edita ecuaciones que ya estén en tu documento.
@@ -23,9 +23,16 @@ Editor y compilador de LaTeX **100 % local** en tu celular o tablet Android, est
 
 ## Descarga e instalación
 
-Descarga `latex-local-v0.5.apk` (~282 MB, incluye los paquetes TeX) e instálalo en Android 8.0 o superior. Al ser una app fuera de Play Store, Android pedirá permitir la instalación desde esa fuente. Actualiza sobre versiones anteriores sin perder tus proyectos.
+Descarga `latex-local-v0.8.apk` (~282 MB, incluye los paquetes TeX) desde la
+[release especial de esta app](https://github.com/Edark1320AI/Apps-y-videojuegos/releases/tag/latex-local-especial)
+o desde la [release v0.8](https://github.com/Edark1320AI/Apps-y-videojuegos/releases/tag/latex-local-v0.8),
+e instálalo en Android 8.0 o superior. Al ser una app fuera de Play Store,
+Android pedirá permitir la instalación desde esa fuente. El APK está firmado
+con la llave fija de siempre, así que actualiza encima de la v0.7/v0.8 sin
+desinstalar y sin perder tus proyectos. Todas las descargas están en
+[DESCARGAS.md](DESCARGAS.md).
 
-SHA-256 del APK: `dcb4b3941c1d4138bf30ae7ec8d29e5ecfdf0c822c6a4905fb31aa8a6f463444`
+SHA-256 del APK v0.8: `54ccc3d1ceedd2261f03af386f484f16312b11900cc1d0108354c17c48244f7f`
 
 ## Limitaciones conocidas
 
@@ -37,6 +44,6 @@ SHA-256 del APK: `dcb4b3941c1d4138bf30ae7ec8d29e5ecfdf0c822c6a4905fb31aa8a6f4634
 
 ## Licencia
 
-El motor texlyre-busytex/BusyTeX es AGPL-3.0; el código fuente de la app va adjunto en `latex-local-v0.5-fuente.zip` y en la carpeta `latex-local/` de este repositorio. CodeMirror 6, PDF.js, KaTeX y fflate son MIT/Apache-2.0. Los paquetes TeX Live conservan sus licencias (LPPL y otras).
+El motor texlyre-busytex/BusyTeX es AGPL-3.0; el código fuente de la app va adjunto en `latex-local-v0.5-fuente.zip` y en la carpeta `apps/latex-local/` de este repositorio. CodeMirror 6, PDF.js, KaTeX y fflate son MIT/Apache-2.0. Los paquetes TeX Live conservan sus licencias (LPPL y otras).
 
 Hecha por diversión y para uso propio, con ayuda de IA.
